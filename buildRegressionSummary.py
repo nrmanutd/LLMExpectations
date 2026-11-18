@@ -90,7 +90,9 @@ variables = ['IE', 'CPI']
 #learnersNames = ['ARX(1)', 'ARX(2)', 'ARX(3)']
 #learnersNames = ['AR(2)', 'ARX(2)', 'Ridge', 'XGBoost']
 #learnersNames = ['Ridge', 'Elastic Net', 'XGBoost']
-learnersNames = ['AR(2)', 'XGBoost']
+#learnersNames = ['AR(2)', 'XGBoost', 'Ridge']
+learnersNames = ['AR(2)', 'XGBoost', 'XGBoostHS']
+#learnersNames = ['ARX(2)', 'XGBoost', 'XGBoostHS']
 
 includeDatesFilter = []
 #excludeDatesFilter = [('До 01.01.2022', '2022-01-01', '2027-02-01'), ('Без начала СВО 23.02.22-01.06.22', '2022-02-23', '2022-06-01'), ('Весь период', '2030-01-01', '2030-01-02'), ('После 01.01.2022', '2000-01-01', '2022-01-01')]
@@ -106,7 +108,7 @@ usdrubRateProvider = PromptBuilderFactory.createCurrencyProvider()
 keyRateProvider = PromptBuilderFactory.createKeyRateProvider()
 inflationExpectationsProvider = PromptBuilderFactory.createInflationExpectationsProvider()
 
-green_max_flags = [True, False, False, True, True, True, False, True]
+green_max_flags = [True, False, False, False, True, True, True, False, True]
 tStart = time.time()
 
 row_names = [x[1] for x in modellingResults]
@@ -135,19 +137,20 @@ for i_learner in range(len(learnersNames)):
                                 datesToExclude = (np.datetime64(excludeDate[1]), np.datetime64(excludeDate[2]))
 
                                 headers = [f'Relative RMSE Gain {learnerName} + LLM vs {learnerName}', f'LLM + {learnerName} RMSE',
-                                           f'Clark-West test {learnerName} + LLM vs {learnerName}', 'Share of points LLM is better',
+                                           f'Clark-West test {learnerName} + LLM vs {learnerName}', f'Diebold-Mariano test {learnerName} + LLM vs {learnerName}', 'Share of points LLM is better',
                                            'Median LOO', 'MIN LOO', 'Share of best point in total gain', 'Adj. R² gain']
 
                                 relativeRMSEGain = np.full((len(modellingResults), len(nStepsAhead)), np.nan)
                                 llmRMSE = np.full((len(modellingResults), len(nStepsAhead)), np.nan)
                                 pValueCWTest = np.full((len(modellingResults), len(nStepsAhead)), np.nan)
+                                dieboldMarianoTest = np.full((len(modellingResults), len(nStepsAhead)), np.nan)
                                 shareOfLLMBetter = np.full((len(modellingResults), len(nStepsAhead)), np.nan)
                                 loom = np.full((len(modellingResults), len(nStepsAhead)), np.nan)
                                 minloo = np.full((len(modellingResults), len(nStepsAhead)), np.nan)
                                 shareOfBestPoint = np.full((len(modellingResults), len(nStepsAhead)), np.nan)
                                 adjRSquared = np.full((len(modellingResults), len(nStepsAhead)), np.nan)
 
-                                matrices = [relativeRMSEGain, llmRMSE, pValueCWTest, shareOfLLMBetter, loom, minloo, shareOfBestPoint, adjRSquared]
+                                matrices = [relativeRMSEGain, llmRMSE, pValueCWTest, dieboldMarianoTest, shareOfLLMBetter, loom, minloo, shareOfBestPoint, adjRSquared]
 
                                 dataSetCreator = StandardDatasetCreator(directEstimations, inflationProvider,
                                                                         usdrubRateProvider,
@@ -174,7 +177,7 @@ for i_learner in range(len(learnersNames)):
                                         baseModelVariables[0].append('X7')
 
                                     cutoff_date = next(v for k, v in cutoffs[1].items() if k in modelKey)
-                                    results = Parallel(n_jobs=-1, backend="loky", verbose=10)(
+                                    results = Parallel(n_jobs=-1, backend="loky", verbose=10)(#n_jobs=-1
                                         delayed(process_one_j)(
                                             j, survey, surveyRegressionService, targetModelVariables, baseModelVariables,
                                             isOOS, isExpandingOOS, cutoff_date, nStepsAhead, tStart
@@ -192,11 +195,12 @@ for i_learner in range(len(learnersNames)):
                                         shareOfLLMBetter[i, j] = res['shareOfLLMBetter']
                                         shareOfBestPoint[i, j] = res['shareOfBestPoint']
                                         pValueCWTest[i, j] = res['pValueCWTest']
+                                        dieboldMarianoTest[i, j] = res['pValueDBTest']
                                         if not isOOS:
                                             adjRSquared[i, j] = res['adjRSquared']
 
-                                filePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{learnerName}_({len(modellingResults)})'
+                                filePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{learnerName}_db_({len(modellingResults)})'
                                 saveMatricesToExcel(matrices, headers, filePrefix, row_names, col_names, green_max_flags, featuresMatrix)
 
-                                targetFilePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_{'dummy' if isDummy else 'no_dummy'}'
+                                targetFilePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_{'dummy' if isDummy else 'no_dummy'}_db'
                                 copy_sheet_into_target(f'{filePrefix}.xlsx', f'all_{targetFilePrefix}.xlsx')

@@ -18,6 +18,8 @@ def process_one_j(j, survey, surveyRegressionService: BaseSurveyRegressionServic
         survey, baseModelVariables, isOOS, isExpandingOOS,
         cutoff_date=cutoff_date, nMonth=curNMonth)
 
+    print(f'[{time.time() - tStart:.2f}s] Finished training for nStepsAhead = {curNMonth}...')
+
     e_llm = ty - tr
     e_base = by - br
     llm_rmse = np.sqrt(np.mean(e_llm**2))
@@ -28,6 +30,7 @@ def process_one_j(j, survey, surveyRegressionService: BaseSurveyRegressionServic
     fr = ForecastRobustness(e_llm, e_base)
     loo_results, loo = fr.leave_one_out_gain()
     cw = fr.clark_west_test()
+    db = fr.diebold_mariano_test()
 
     sse = loo['full_gain_percent']
     relativeRMSEGainValue = 1 - math.sqrt(1 - sse/100)
@@ -40,6 +43,7 @@ def process_one_j(j, survey, surveyRegressionService: BaseSurveyRegressionServic
         shareOfLLMBetter=loo['share_positive'],
         shareOfBestPoint=(loo["full_gain"] - loo["loo_min"]) / loo["full_gain"],
         pValueCWTest=cw["p_value_one_sided"],
+        pValueDBTest=db['p_value_one_sided'],
         adjRSquared=(tm.rsquared_adj - bm.rsquared_adj) if not isOOS else None,
     )
     return out

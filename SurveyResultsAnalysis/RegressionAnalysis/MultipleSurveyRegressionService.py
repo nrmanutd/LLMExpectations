@@ -1,3 +1,5 @@
+import time
+
 import numpy as np
 import pandas as pd
 
@@ -16,21 +18,23 @@ class MultipleSurveyRegressionService(BaseSurveyRegressionService):
             self, survey, v, isOOS, isExpandingOOS,
             nMonth=1, cutoff_date=None, train_share=0.8
     ):
-        print(len(survey))
         assert len(survey) == 3
 
         predictions = []
         resultY = None
         resultTM = None
 
+        tStart = time.time()
         for i, curSurvey in enumerate(survey):
 
+            print(f'[{time.time() - tStart:.2f}] Fitting survey #{i}...')
             ty, tr, tm, tdates = self.service.fitWithConfig(
                 curSurvey, v, isOOS, isExpandingOOS,
                 cutoff_date=cutoff_date,
                 nMonth=nMonth,
                 train_share=train_share
             )
+            print(f'[{time.time() - tStart:.2f}] Finished fitting survey #{i}.')
 
             assert ty.index.equals(tr.index), (
                 f"Survey {i}: actual/prediction dates differ"

@@ -567,3 +567,83 @@ class ForecastRobustness:
         #print(result)
 
         return result
+
+    def diebold_mariano_test(self, hac_lags=3):
+        """
+        Asymptotic Diebold-Mariano test with squared-error loss.
+
+        d_t = e_base_t**2 - e_llm_t**2 (no Clark-West adjustment).
+        Positive statistic means smaller MSE for the LLM forecast.
+        One-sided H1: E[d_t] > 0; two-sided H1: E[d_t] != 0.
+
+        OLS on a constant, HAC/Newey-West (Bartlett), normal reference
+        distribution; no HAC small-sample or Harvey-Leybourne-Newbold
+        correction. This matches the HAC convention of clark_west_test.
+
+        hac_lags counts retained OOS observations, NOT days or the horizon.
+        Inputs must have a unique, chronologically increasing index.
+        Verify regular spacing after alignment/dropna: HAC treats adjacent
+        retained rows as adjacent periods, even if dates are missing.
+        Short samples and nested models require additional care; HAC alone
+        does not ensure valid inference for every forecasting procedure.
+
+        significant_* flags refer to the ONE-SIDED alternative (LLM better).
+        Constant loss differentials yield NaN statistic/p-values and an
+        explicit status, rather than an unsupported significance claim.
+        """
+        n = len(self.errors)
+        if (isinstance(hac_lags, (bool, np.bool_))
+                or not isinstance(hac_lags, (int, np.integer))
+                or not 0 <= hac_lags < n):
+            raise ValueError("hac_lags must be an integer: 0 <= hac_lags < n_obs.")
+        if not self.errors.index.is_unique:
+            raise ValueError("DM requires a unique observation index.")
+        if not self.errors.index.is_monotonic_increasing:
+            raise ValueError("Sort inputs chronologically before constructing the class.")
+        e_base = self.e_base.to_numpy(dtype=float)
+        e_llm = self.e_llm.to_numpy(dtype=float)
+        if not (np.isfinite(e_base).all() and np.isfinite(e_llm).all()):
+            raise ValueError("Forecast errors must be finite.")
+        with np.errstate(over="ignore", invalid="ignore"):
+            loss_diff = e_base ** 2 - e_llm ** 2
+        if not np.isfinite(loss_diff).all():
+            raise ValueError("Squared-error differential overflowed; rescale errors.")
+
+        # Scale internally for stability; the statistic is scale invariant.
+        scale = float(np.max(np.abs(loss_diff)))
+        normalized = loss_diff / scale if scale > 0 else loss_diff
+        mean_diff = float(np.mean(normalized)) * scale
+        statistic = p_one = p_two = se = np.nan
+        status = "degenerate_loss_differential"
+        if np.ptp(normalized) > 32 * np.finfo(float).eps:
+            model = sm.OLS(normalized, np.ones((n, 1))).fit(
+                cov_type="HAC",
+                cov_kwds={
+                    "maxlags": int(hac_lags),
+                    "kernel": "bartlett",
+                    "use_correction": False,
+                },
+                use_t=False,
+            )
+            se_normalized = float(model.bse[0])
+            if np.isfinite(se_normalized) and se_normalized > 0:
+                se = se_normalized * scale
+                statistic = float(model.params[0] / se_normalized)
+                p_one = float(stats.norm.sf(statistic))
+                p_two = float(2 * stats.norm.sf(abs(statistic)))
+                status = "ok"
+            else:
+                status = "invalid_hac_variance"
+        return {
+            "dm_mean_loss_difference": mean_diff,
+            "dm_standard_error": se,
+            "dm_statistic": statistic,
+            "p_value_one_sided": p_one,
+            "p_value_two_sided": p_two,
+            "hac_lags": int(hac_lags),
+            "n_obs": n,
+            "significant_10pct": bool(p_one < 0.10),
+            "significant_5pct": bool(p_one < 0.05),
+            "significant_1pct": bool(p_one < 0.01),
+            "status": status,
+        }

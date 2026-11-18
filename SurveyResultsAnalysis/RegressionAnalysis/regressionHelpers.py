@@ -10,6 +10,7 @@ from SurveyResultsAnalysis.RegressionAnalysis.Learning.ElasticNetLearner import 
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.RegressionVariablesProvider import RegressionVariablesProvider
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.RidgeLearner import RidgeLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.XGBoostLearner import XGBoostLearner
+from SurveyResultsAnalysis.RegressionAnalysis.Learning.XGBoostLearner_Optuna import XGBoostHyperparametersLearner
 from SurveyResultsAnalysis.helpers import load_pdtable, aggregate_survey
 
 
@@ -43,13 +44,19 @@ def getSurveyVisualization(predictions, dates):
 
 
 def getLearner(isDelta: bool, isDummy: bool, featuresMatrix, learnerType: str, datatype: str):
-    if learnerType == 'XGBoost':
+    if 'XGBoost' in learnerType:
         if 'only_new_data' in datatype:
             p = int(datatype.replace('only_new_data (', '').replace(')', ''))
             variablesProvider = RegressionVariablesProvider(isDelta, p)
         else:
             variablesProvider = AllVariablesProvider(isDelta, featuresMatrix)
-        learner = XGBoostLearner(isDummy)
+
+        if learnerType == 'XGBoost':
+            learner = XGBoostLearner(isDummy)
+        elif learnerType == 'XGBoostHS':
+            learner = XGBoostHyperparametersLearner(isDummy)
+        else:
+            raise ValueError(f'Unknown learner type: {learnerType}')
     elif 'AR(' in learnerType:
         p = int(learnerType.replace('AR(', '').replace(')', ''))
         if p > 6:
