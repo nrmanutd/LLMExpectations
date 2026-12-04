@@ -266,6 +266,7 @@ def load_official_analytics_expectation(path: Path, datesMapPath: Path):
     value_row_idx = 11
 
     datesMap = parse_dates_from_file(datesMapPath)
+    print(datesMap)
 
     resultDf = pd.DataFrame(columns=['Дата', 'Значение'])
 

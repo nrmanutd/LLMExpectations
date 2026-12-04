@@ -60,7 +60,7 @@ modellingResults = [
         ('mlcluster_llama33_70b_async_news_hard_data_-6d', 'LLama 70b (news + hard data, 7d)')
 ]
 
-averagingMode = True
+averagingMode = False
 bucketSize = 3
 
 #data_type = 'hard_data'
@@ -77,7 +77,8 @@ modellingResults = [modellingResults[x] for x in idx]
 nonDates =('None dates', {'QWEN 3.6': None, 'QWEN 3.8': None, 'Gemma 3': None, 'LLama 70b': None})
 eqCutoffs = ('Equal cutoffs 2025-06-01', {'QWEN 3.6': np.datetime64('2025-06-01'), 'QWEN 3.8': np.datetime64('2025-06-01'), 'Gemma 3': np.datetime64('2025-06-01'), 'LLama 70b': np.datetime64('2025-06-01')})
 diffCutoffs = ('Different cutoffs', {'QWEN 3.6': np.datetime64('2025-06-01'), 'QWEN 3.8': np.datetime64('2025-06-01'), 'Gemma 3': np.datetime64('2024-09-01'), 'LLama 70b': np.datetime64('2024-01-01')})
-cutoff_dates = [nonDates, eqCutoffs, diffCutoffs]
+#cutoff_dates = [nonDates, eqCutoffs, diffCutoffs]
+cutoff_dates = [eqCutoffs, diffCutoffs]
 
 nStepsAhead = [1, 2, 3, 4, 5, 6, 7, 13]
 
@@ -202,5 +203,5 @@ for i_learner in range(len(learnersNames)):
                                 filePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{learnerName}_db_({len(modellingResults)})'
                                 saveMatricesToExcel(matrices, headers, filePrefix, row_names, col_names, green_max_flags, featuresMatrix)
 
-                                targetFilePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_{'dummy' if isDummy else 'no_dummy'}_db'
+                                targetFilePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_{'dummy' if isDummy else 'no_dummy'}_db_new'
                                 copy_sheet_into_target(f'{filePrefix}.xlsx', f'all_{targetFilePrefix}.xlsx')

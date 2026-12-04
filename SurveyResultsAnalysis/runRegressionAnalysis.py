@@ -75,7 +75,7 @@ for k, v in surveyResults.items():
             k = 'QWEN 3.8 (hard data only, 7d)'
     visualizationResults[k] = v
 
-keyDates = {'15.12.2014': 'Черный понедельник', '31.01.2020': 'COVID-19 в РФ', '24.02.2022': 'Геополитические изменения', '18.06.2026': 'НПЗ в Московской области', '01.05.2018': 'Топливный кризис в РФ'}
+keyDates = {'15.12.2014': 'Черный понедельник', '31.01.2020': 'COVID-19 в РФ', '24.02.2022': 'Геополитические изменения', '18.06.2026': 'Выбытие промышленных мощностей', '01.05.2018': 'Топливный кризис в РФ'}
 
 analytics = load_official_analytics_expectation(visualizationConfiguration.analyticsForecastPath, visualizationConfiguration.analyticsDatesMapPath)
 viz = TimeSeriesVisualizer(

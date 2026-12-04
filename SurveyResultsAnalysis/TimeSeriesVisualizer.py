@@ -250,51 +250,138 @@ class TimeSeriesVisualizer:
                                         alpha=0.5,
                                         lw=0.5))
 
-    def _add_vertical_lines(self, ax, y_min, y_max):
+    def _add_vertical_lines(
+            self,
+            ax,
+            y_min,
+            y_max,
+            variable='observable',
+            show_ci=True,
+            window_days=None,
+            offset_points=8
+    ):
         """
-        Добавляет вертикальные прерывистые линии для отмеченных дат
-        """
-        # Получаем текущие границы X в числовом формате (matplotlib dates)
-        xlim = ax.get_xlim()
+        Добавляет вертикальные линии с подписями,
+        расположенными над локальным максимумом временных рядов.
 
-        # Преобразуем даты в числовой формат matplotlib для сравнения
-        # matplotlib.dates.date2num преобразует datetime в числовой формат
-        x_min_num = xlim[0]
-        x_max_num = xlim[1]
+        window_days:
+            Ширина окрестности +/- дней.
+            None — автоматический выбор по масштабу оси X.
+
+        offset_points:
+            Отступ подписи от локального максимума в пунктах.
+            Не зависит от масштаба оси Y.
+        """
+        x_min, x_max = ax.get_xlim()
+
+        if window_days is None:
+            visible_days = x_max - x_min
+            window_days = max(7, min(30, visible_days * 0.05))
+
+        true_col = (
+            'observable_inflation'
+            if variable == 'observable'
+            else 'expected_inflation'
+        )
+        model_col = (
+            'obs_mean' if variable == 'observable'
+            else 'exp_mean'
+        )
+        std_col = (
+            'obs_std' if variable == 'observable'
+            else 'exp_std'
+        )
+
+        # Собираем все ряды, которые должны учитываться
+        series_list = []
+
+        if true_col in self.true_series.columns:
+            series_list.append(self.true_series[true_col])
+
+        for df in self.model_series.values():
+            if model_col not in df.columns:
+                continue
+
+            series_list.append(df[model_col])
+
+            if show_ci and std_col in df.columns:
+                series_list.append(df[model_col] + df[std_col])
+
+        for df in self.additional_series.values():
+            if df.empty:
+                continue
+
+            col = 'Значение' if 'Значение' in df.columns else df.columns[0]
+            series_list.append(df[col])
 
         for date, label in self.vertical_lines.items():
-            # Преобразуем datetime в числовой формат matplotlib
             date_num = mdates.date2num(date)
 
-            # Проверяем, что дата в пределах текущего графика
-            if x_min_num <= date_num <= x_max_num:
-                # Рисуем вертикальную прерывистую линию черного цвета
-                ax.axvline(x=date, color='black', linestyle='--', linewidth=1.5, alpha=0.7)
+            if not (x_min <= date_num <= x_max):
+                continue
 
-                # Добавляем подпись рядом с линией
-                # Позиционируем подпись в верхней части графика
-                y_pos = y_max * 0.95  # 95% от максимума
+            # Поиск локальных максимумов
+            left = pd.Timestamp(date) - pd.Timedelta(days=window_days)
+            right = pd.Timestamp(date) + pd.Timedelta(days=window_days)
 
-                # Форматируем дату для отображения
-                date_str = date.strftime('%d.%m.%Y')
+            local_maxima = []
 
-                # Текст подписи: дата + описание
-                label_text = f"{date_str}\n{label}" if label else date_str
+            for series in series_list:
+                s = pd.to_numeric(series, errors='coerce').dropna()
+                if s.empty:
+                    continue
 
-                ax.annotate(label_text,
-                            xy=(date, y_pos),
-                            xytext=(10, 0),  # Смещение вправо
-                            textcoords='offset points',
-                            fontsize=9,
-                            color='black',
-                            weight='bold',
-                            ha='left',
-                            va='top',
-                            bbox=dict(boxstyle='round,pad=0.3',
-                                      facecolor='white',
-                                      edgecolor='black',
-                                      alpha=0.8,
-                                      linewidth=1))
+                local = s.loc[(s.index >= left) & (s.index <= right)]
+
+                if not local.empty:
+                    local_maxima.append(float(local.max()))
+                else:
+                    # Если в окрестности нет точек, используем
+                    # линейную интерполяцию по соседним датам.
+                    x = mdates.date2num(s.index.to_pydatetime())
+                    y = s.to_numpy(dtype=float)
+
+                    if len(x) >= 2 and x[0] <= date_num <= x[-1]:
+                        local_maxima.append(
+                            float(np.interp(date_num, x, y))
+                        )
+
+            local_max = max(local_maxima) if local_maxima else y_max
+
+            # Вертикальная линия остается на всю высоту оси
+            ax.axvline(
+                x=date,
+                color='black',
+                linestyle='--',
+                linewidth=1.5,
+                alpha=0.7
+            )
+
+            date_str = date.strftime('%d.%m.%Y')
+            label_text = f"{date_str}\n{label}" if label else date_str
+
+            # Текст располагается над локальным максимумом.
+            # Отступ задан в points, а не в единицах инфляции.
+            ax.annotate(
+                label_text,
+                xy=(date, local_max),
+                xytext=(10, offset_points),
+                textcoords='offset points',
+                fontsize=9,
+                color='black',
+                weight='bold',
+                ha='left',
+                va='bottom',
+                annotation_clip=False,
+                clip_on=False,
+                bbox=dict(
+                    boxstyle='round,pad=0.3',
+                    facecolor='white',
+                    edgecolor='black',
+                    alpha=0.8,
+                    linewidth=1
+                )
+            )
 
     def plot_timeseries(self,
                         variable: str = 'observable',
@@ -541,9 +628,16 @@ class TimeSeriesVisualizer:
 
         # Добавляем вертикальные линии
         if show_vertical_lines and self.vertical_lines:
-            # Получаем y-границы для размещения подписей
             y_min, y_max = ax.get_ylim()
-            self._add_vertical_lines(ax, y_min, y_max)
+            self._add_vertical_lines(
+                ax,
+                y_min,
+                y_max,
+                variable=variable,
+                show_ci=show_ci,
+                window_days=None,
+                offset_points=8
+            )
 
         # Добавляем подписи дат
         if show_date_labels:
