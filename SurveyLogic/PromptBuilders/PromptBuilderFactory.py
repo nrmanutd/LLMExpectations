@@ -13,6 +13,7 @@ from SurveyLogic.PromptBuilders.ContextPromptBuilders.StatePromptBuilders.StateE
     StateEconomyContextPromptBuilder
 from SurveyLogic.PromptBuilders.ContextPromptBuilders.StatePromptBuilders.StateInflationContextPromptBuilder import \
     StateInflationContextPromptBuilder
+from SurveyLogic.PromptBuilders.EnglishPromptBuilder import EnglishPromptBuilder
 from SurveyLogic.PromptBuilders.MonthlyFromFilePromptBuilder import MonthlyFromFilePromptBuilder
 from SurveyLogic.PromptBuilders.ProfileSepcificPromptBuilders.CommonProfilePromptBuilder import \
     CommonProfilePromptBuilder
@@ -54,7 +55,8 @@ from experimentsConfiguration import ExperimentsConfiguration
 
 
 class PromptBuilderFactory:
-    def __init__(self):
+    def __init__(self, promptLanguage: str):
+        self.promptLanguage = promptLanguage
         self.noInformationPromptBuilder = ConstantPromptBuilder('Нет информации')
         mrotProvider = MROTProvider(configuration.mrotStatisticsPath)
         averageBuyingsProvider = AverageExpensesProvider(configuration.averageBuyingsDataPath)
@@ -82,7 +84,7 @@ class PromptBuilderFactory:
         self.stateEconomyContextPromptBuilder = StateEconomyContextPromptBuilder(prompts.stateEconomyPrompt, self.currencyProvider)
 
         self.politicsProvider = MonthlyFromFilePromptBuilder(prompts.politicsPath)
-        self.newsProvider = MonthlyFromFilePromptBuilder(prompts.newsPath)
+        self.newsProvider = MonthlyFromFilePromptBuilder(prompts.newsPathEn if self.promptLanguage == 'en' else prompts.newsPath)
         self.anonymizedNewsProvider = MonthlyFromFilePromptBuilder(prompts.anonymizedNewsPath)
 
         self.taskPromptBuilder = TaskPromptBuilder(prompts.taskPrompt)
@@ -191,4 +193,11 @@ class PromptBuilderFactory:
         builders.append(self.taskPromptBuilder)
         headers.append('Задача')
 
-        return SystemPromptBuilder(prompts.systemPrompt), CompositePromptBuilder(builders, headers)
+        promptBuilder = CompositePromptBuilder(builders, headers)
+        systemPromptBuilder = SystemPromptBuilder(prompts.systemPrompt)
+
+        if self.promptLanguage == 'en':
+            promptBuilder = EnglishPromptBuilder(promptBuilder)
+            systemPromptBuilder = EnglishPromptBuilder(systemPromptBuilder)
+
+        return systemPromptBuilder, promptBuilder

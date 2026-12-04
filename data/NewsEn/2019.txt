@@ -1,0 +1,47 @@
+{Январь}
+
+In November, the annual consumer price growth rose to 3.8% (3.9%, according to the estimates as of 10 December). Prices are further adjusting to the ruble exchange rate that has weakened since the beginning of the year. The price expectations of businesses increased, triggered by the weakening of the ruble which took place since the beginning of the year and the forthcoming VAT rise. The forecast takes into account the Bank of Russia’s decision to resume regular foreign currency purchases in the domestic market under the fiscal rule from 15 January 2019. A certain tightening in monetary conditions is still ongoing. Russian economic growth slowed down slightly, remaining close to its potential. Consumer demand growth slowed down, as compared to previous months.
+
+{Февраль}
+
+Annual consumer price growth rose to 5.0% in January (vs 4.3% in December 2018). Furthermore, prices are completing their adjustment to the ruble’s weakening of the second half of 2018. In January, price expectations of businesses increased on the back of the earlier weakening of the ruble and the VAT increase. Monetary conditions have seen no significant changes since the last Board meeting. Sustained positive real interest rates are set to support the attractiveness of bank deposits and bonds and balanced growth in consumption. Rosstat’s flash estimate shows that 2018 GDP growth totalled 2.3%, which exceeds the Bank of Russia’s forecast of 1.5-2%. December recorded a decline of growth rates in industrial production, construction volumes, real wages and retail sales.
+
+{Март}
+
+In February, annual consumer price growth rate rose to 5.2% (vs 5.0% in January 2019). The acceleration of annual inflation was curbed by consumer demand and income dynamics, ruble appreciation, the decline in prices of principal types of motor fuel and certain food products in February vs January. Despite the fact that inflation expectations of households and businesses notably declined in February and March, they remain elevated. Since the beginning of this year, monetary conditions have not seen significant changes. The economy is close to its potential. Current consumer demand movements and labour market conditions do not generate excessive inflationary pressure.
+
+{Апрель}
+
+In March, annual inflation passed the local peak. Consumer demand trends constrain inflation. In April, inflation expectations of households rose slightly after a tangible drop in March. Monetary conditions have seen no significant changes since the last Board meeting. Rosstat’s revision of 2014-2018 GDP data has not changed the Bank of Russia’s view of the current state of the economy — it is close to the potential. Current consumer demand trends and labour market conditions create no excessive inflationary pressure.
+
+{Май}
+
+In March, annual inflation passed the local peak. Consumer demand trends constrain inflation. In April, inflation expectations of households rose slightly after a tangible drop in March. Monetary conditions have seen no significant changes since the last Board meeting. Rosstat’s revision of 2014-2018 GDP data has not changed the Bank of Russia’s view of the current state of the economy — it is close to the potential. Current consumer demand trends and labour market conditions create no excessive inflationary pressure.
+
+{Июнь}
+
+Annual inflation slowdown is continuing. Consumer demand trends constrain inflation. In May, households’ inflation expectations and business price expectations did not materially change and remain elevated. The revised forecast takes into account the completion of the VAT increase pass-through to prices (including the influence of secondary effects) and the preservation of relatively favourable external conditions and moderate dynamics of domestic demand. Monetary conditions have somewhat eased since the last Board meeting. Economic growth in the first half of 2019 is lower than the Bank of Russia’s expectations. Consumer demand and labour market conditions create no excessive inflationary pressure.
+
+{Июль}
+
+Annual consumer price growth rate declined to 4.7% in June (from 5.1% in May 2019) and was close to 4.6% according to the estimates as of 22 July. Consumer demand trends constrain inflation. In June and July, business price expectations continued to decline. Monetary conditions continued to ease since the last Board meeting. Russian economy’s growth rate since the beginning of the year has been lower than the Bank of Russia’s expectations. Unemployment remains at the historic lows. However, given the contracting number of employees and the labour force, it does not create any additional inflationary pressure.
+
+{Август}
+
+Annual consumer price growth rate declined to 4.7% in June (from 5.1% in May 2019) and was close to 4.6% according to the estimates as of 22 July. Consumer demand trends constrain inflation. In June and July, business price expectations continued to decline. Monetary conditions continued to ease since the last Board meeting. Russian economy’s growth rate since the beginning of the year has been lower than the Bank of Russia’s expectations. Unemployment remains at the historic lows. However, given the contracting number of employees and the labour force, it does not create any additional inflationary pressure.
+
+{Сентябрь}
+
+Annual consumer price growth rate declined to 4.3% in August (from 4.6% in July 2019). Consumer demand trends constrain inflation. In August, households’ inflation expectations somewhat decreased but still remain elevated. Business price expectations showed mixed dynamics amid August ruble depreciation. Monetary conditions have continued to ease since the last Board meeting. The Russian economy’s growth rate is still coming in lower than the Bank of Russia’s expectations. The fact that unemployment remains at historic lows is not driven by expanding labour demand but rather by a simultaneously contracting number of employees and the labour force. In the first half of the year, fiscal policy had a constraining effect on economic activity.
+
+{Октябрь}
+
+Inflation slowdown is overshooting the forecast. The ruble appreciation since the beginning of the year alongside with inflation slowdown in Russia’s trading partners limits the price growth of imports. Domestic demand dynamics is also affected by the persisting delay in the financing of budget expenditures, including the expenditures on national projects, compared to earlier announced plans. In September—October, households’ inflation expectations continued to decrease, while remaining elevated. Monetary conditions have continued to ease since the last Board meeting. The Russian economy’s growth rate still remains subdued. The fact that unemployment remains near historic lows is not driven by expanding labour demand but rather by a simultaneously contracting number of employees and the labour force.
+
+{Ноябрь}
+
+Inflation slowdown is overshooting the forecast. The ruble appreciation since the beginning of the year alongside with inflation slowdown in Russia’s trading partners limits the price growth of imports. Domestic demand dynamics is also affected by the persisting delay in the financing of budget expenditures, including the expenditures on national projects, compared to earlier announced plans. In September—October, households’ inflation expectations continued to decrease, while remaining elevated. Monetary conditions have continued to ease since the last Board meeting. The Russian economy’s growth rate still remains subdued. The fact that unemployment remains near historic lows is not driven by expanding labour demand but rather by a simultaneously contracting number of employees and the labour force.
+
+{Декабрь}
+
+Inflation slowdown is overshooting the forecast. The ruble appreciation since the beginning of the year alongside with inflation slowdown in Russia’s trading partners limits growth of import prices. In November, households’ inflation expectations continued to decrease, while remaining elevated. Monetary conditions have continued to ease since the last Board meeting. Domestic demand dynamics improved somewhat in Q3—Q4. Industrial production continued to grow in annual terms. The fact that unemployment remains near historic lows is not driven by expanding labour demand but rather by a simultaneously contracting number of employees and the labour force.

@@ -1,0 +1,21 @@
+Your task:
+
+How do you think prices for goods and services in general in Russia will
+change over the next 12 months? Choose the one answer closest to your view.
+
+A. Prices will fall.
+B. Prices will stay the same.
+C. Prices will rise by 2% or less.
+D. Prices will rise by 3–5%.
+E. Prices will rise by 6–8%.
+F. Prices will rise by 9–12%.
+G. Prices will rise by 13–16%.
+H. Prices will rise by 17–20%.
+I. Prices will rise by 21–25%.
+J. Prices will rise by 26–30%.
+K. Prices will rise by 31–40%.
+L. Prices will rise by 41–50%.
+M. Prices will rise by 51% or more.
+N. Difficult to say.
+
+Reply with one letter.

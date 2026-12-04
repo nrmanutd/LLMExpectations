@@ -12,6 +12,7 @@ class InflationSurveyRespond:
     observable_inflation_last_1m_category: Optional[str] = None
     expected_inflation_12m_pct: Optional[float] = None
     observable_inflation_last_12m_pct: Optional[float] = None
+    expected_inflation_12m_pct_cat: Optional[str] = None
 
     certainty_0_100: Optional[int] = None
     perceived_personal_price_pressure: Optional[str] = None

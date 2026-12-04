@@ -16,6 +16,7 @@ from SurveyResultsAnalysis.helpers import load_from_official_statistics, saveMat
     copy_sheet_into_target
 
 rootFolder = Path('data/SurveyResults/')
+outputFolder = Path('ForecastingResults')
 
 modellingResults = [
         ('mlcluster_qwen38_async_all_prevexp_-6d', 'QWEN 3.8 (все данные + IE - markers, -7d от Инфом)'),
@@ -200,8 +201,8 @@ for i_learner in range(len(learnersNames)):
                                         if not isOOS:
                                             adjRSquared[i, j] = res['adjRSquared']
 
-                                filePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{learnerName}_db_({len(modellingResults)})'
+                                filePrefix = f'{outputFolder}\\{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{learnerName}_db_({len(modellingResults)})'
                                 saveMatricesToExcel(matrices, headers, filePrefix, row_names, col_names, green_max_flags, featuresMatrix)
 
-                                targetFilePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_{'dummy' if isDummy else 'no_dummy'}_db_new'
+                                targetFilePrefix = f'{outputFolder}\\{'avg' if averagingMode else ''}_{data_type}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_{'dummy' if isDummy else 'no_dummy'}_db_new'
                                 copy_sheet_into_target(f'{filePrefix}.xlsx', f'all_{targetFilePrefix}.xlsx')

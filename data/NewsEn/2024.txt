@@ -1,0 +1,47 @@
+{Январь}
+
+Current inflationary pressures remain high. This is evidenced by economic activity data for 2023 H2, including recent monthly data for Q4. Households’ inflation expectations and businesses’ price expectations have increased. Monetary conditions have continued to tighten overall following the rise in the key rate in July—October. The upward deviation of the Russian economy from the balanced growth path has been mainly driven by domestic demand. The growth in consumer activity is propelled by rising real wages and lending. Significantly increased profits of companies and positive business sentiment, including due to fiscal stimulus, support high investment demand. Recent data on foreign trade indicate that imports have decreased slightly compared to the peak summer figures, including due to the effects of monetary tightening in place.
+
+{Февраль}
+
+In the December to January period, current seasonally adjusted price growth was down to 6.6% on average in annualised terms (compared with 11.5% in the autumn months). Household inflation expectations have declined since the beginning of this year, approaching the levels registered in 2023 Q3. The Russian economy grew at an annual rate of 3.6% in 2023, exceeding the Bank of Russia’s previous forecast. Given increased inflationary pressures, this means that domestic demand is still considerably outstripping the capabilities to expand the production of goods and services. At the same time, a growing propensity of households to save, a deceleration in consumer activity growth, and cooling demand for imports are increasingly working to put the economy back on a balanced growth path. Flash data including business survey results show that the labour market remains tight. Nevertheless, the tightness of labour market conditions has stopped increasing in some sectors.
+
+{Март}
+
+Current seasonally adjusted price growth in February remained at its January level but, according to preliminary data, is declining in March. Despite tightening monetary conditions, inflationary pressures remain elevated on the back of high domestic demand. Households’ inflation expectations and businesses’ price expectations have continued to decline. High-frequency indicators show that the Russian economy continues to grow rapidly in 2024 Q1. Concurrently, labour market tightness has increased again.
+
+{Апрель}
+
+The Bank of Russia’s monetary policy is set to solidify disinflation processes unfolding in the national economy. Underlying inflationary pressures have also decreased but remain high due to strong growth in domestic demand. Inflation expectations show mixed dynamics but generally remain elevated. Concurrently, labour market tightness continues to increase. Monetary conditions have seen no considerable changes since the previous meeting of the Bank of Russia Board of Directors.
+
+{Май}
+
+The Bank of Russia’s monetary policy is set to solidify disinflation processes unfolding in the national economy. Underlying inflationary pressures have also decreased but remain high due to strong growth in domestic demand. Inflation expectations show mixed dynamics but generally remain elevated. Concurrently, labour market tightness continues to increase. Monetary conditions have seen no considerable changes since the previous meeting of the Bank of Russia Board of Directors.
+
+{Июнь}
+
+In April, the current seasonally adjusted price growth equalled 5.8% in annualised terms after 5.7% (on average) in 2024 Q1. Inflation expectations of households and financial market participants went up. GDP data for 2024 Q1 and high-frequency indicators for 2024 Q2 show that the Russian economy continues to grow rapidly. According to companies’ surveys, investment demand remains high. Labour market tightness continues to grow. Monetary conditions have tightened since the previous meeting of the Bank of Russia Board of Directors. Overall growth in corporate lending is below the peak levels of autumn 2023, though fiscal stimuli back up high corporate sector demand for loans.
+
+{Июль}
+
+In 2024 Q2, the current seasonally adjusted price growth averaged 8.6% in annualised terms after 5.8% in the previous quarter. Inflation expectations of households and financial market participants continued to grow. High-frequency indicators for 2024 Q2 show that the Russian economy continues to grow rapidly. Substantial investment demand is supported by both fiscal incentives and high profits of businesses. Monetary conditions continued to tighten.
+
+{Август}
+
+In 2024 Q2, the current seasonally adjusted price growth averaged 8.6% in annualised terms after 5.8% in the previous quarter. Inflation expectations of households and financial market participants continued to grow. High-frequency indicators for 2024 Q2 show that the Russian economy continues to grow rapidly. Substantial investment demand is supported by both fiscal incentives and high profits of businesses. Monetary conditions continued to tighten.
+
+{Сентябрь}
+
+In August, the current seasonally adjusted price growth was 7.6% in annualised terms. Inflation expectations of households and businesses continued to rise. GDP data for 2024 Q2 and high-frequency indicators in July—August show that the growth of the Russian economy slowed down slightly. This deceleration was probably caused not primarily by a cooling of domestic demand but by an increase in supply-side constraints and softening external demand. Substantial investment demand is associated with both fiscal incentives and businesses’ own funds accumulated in recent years. Unemployment dropped to a new historical low. Credit and deposit rates continue to grow.
+
+{Октябрь}
+
+In September, the current seasonally adjusted price growth rose to 9.8% in annualised terms from 7.5% in August. Inflation expectations increased notably. The Russian economy continues to grow but at a slower pace than in 2024 H1. Domestic demand is supported by growth in lending and incomes of households and businesses, as well as by increased fiscal spending. Unemployment is still at its record low.
+
+{Ноябрь}
+
+In September, the current seasonally adjusted price growth rose to 9.8% in annualised terms from 7.5% in August. Inflation expectations increased notably. The Russian economy continues to grow but at a slower pace than in 2024 H1. Domestic demand is supported by growth in lending and incomes of households and businesses, as well as by increased fiscal spending. Unemployment is still at its record low.
+
+{Декабрь}
+
+In October—November, the current seasonally adjusted price growth averaged 11.1% in annualised terms after 11.3% in the previous quarter. In December, weekly data show that elevated inflationary pressures persist, which is also caused by the depreciation of the ruble. Inflation expectations continue to rise, increasing the inertia of underlying inflation. According to high-frequency data, in October—November, the Russian economy grew at a rate close to the 2024 Q3 figures. High domestic demand is still the main driver of growing economic activity. Unemployment once again dropped to a new historical low. Monetary conditions tightened substantially (both price and non-price ones).

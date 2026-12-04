@@ -1,0 +1,47 @@
+{Январь}
+
+In November, annual inflation rose to 4.4% (vs 4.0% in October). According to an estimate as of 14 December, it was 4.7%. Inflation expectations of households continued to grow, driven mainly by the growth of prices for certain everyday goods and exchange rate volatility. Although domestic demand is still exerting constraining influence on price movements, it is offset by proinflationary factors over the short-term horizon. Monetary conditions have not seen any significant changes since the previous meeting of the Bank of Russia Board of Directors. Medium-term OFZ yields declined slightly amid the improved situation in financial and commodity markets, including due to the expectations of a faster recovery in the global economy on the back of vaccine development progress.
+
+{Февраль}
+
+Inflation is developing above the Bank of Russia’s forecast. Inflation expectations of households have abated; however, they still remain elevated compared to the pre-pandemic period. The restraining influence of domestic demand on price movements is weakening amid continuing inflationary pressure of enterprise costs. Such supply-side proinflationary factors as a labour force shortage in certain spheres and additional costs of businesses to comply with anti-epidemic requirements are becoming more noticeable. Monetary conditions remain accommodative and have not changed substantially since the previous meeting of the Bank of Russia Board of Directors. OFZ yields grew somewhat amid rising inflation expectations, climbing long-term interest rates in global financial markets, and remaining geopolitical tensions. Accelerated vaccination rates, as well as expectations of additional fiscal support measures in certain countries, contribute to the growth of prices in financial and commodity markets. In 2020, GDP fell by 3.1%.
+
+{Март}
+
+The expectations with regard to external demand are also improving on the back of additional fiscal support measures in certain countries and accelerating vaccination paces of the population. Inflation is developing above the Bank of Russia’s forecast. This largely reflects a steady nature of the recovery in domestic demand. Additional pressure on price growth is exerted by supply-side factors that constrain the production of certain goods. Inflation expectations of households remain elevated compared to the pre-pandemic period. Monetary conditions remain accommodative and have not seen any significant changes since the previous meeting of the Bank of Russia Board of Directors.
+
+{Апрель}
+
+Inflation continues to develop above the Bank of Russia’s forecast. This largely reflects a steady nature of the recovery in domestic demand. Inflation expectations of households remain elevated compared to the pre-pandemic period. Monetary conditions remain accommodative and have not seen any significant changes since the previous meeting of the Bank of Russia Board of Directors. The pace of economic recovery is becoming increasingly steady. In certain sectors, the capacity for output expansion is lagging behind the expanding demand, including due to lack of labour force. Domestic demand will be also influenced by the process of fiscal policy normalisation in view of the announced additional social and infrastructure measures.
+
+{Май}
+
+Inflation continues to develop above the Bank of Russia’s forecast. This largely reflects a steady nature of the recovery in domestic demand. Inflation expectations of households remain elevated compared to the pre-pandemic period. Monetary conditions remain accommodative and have not seen any significant changes since the previous meeting of the Bank of Russia Board of Directors. The pace of economic recovery is becoming increasingly steady. In certain sectors, the capacity for output expansion is lagging behind the expanding demand, including due to lack of labour force. Domestic demand will be also influenced by the process of fiscal policy normalisation in view of the announced additional social and infrastructure measures.
+
+{Июнь}
+
+Inflation is developing above the Bank of Russia’s forecast. During the recent months, inflation expectations of households have remained close to their highest level for the last four years. Monetary conditions remain accommodative given elevated inflation expectations and actual inflation. Economic activity is recovering faster than expected by the Bank of Russia. High-frequency indicators point to steady growth of consumer and investment demand. Demand for labour force is growing in a wide range of industries, with certain sectors experiencing a deficit. Domestic demand will also be influenced by the process of fiscal policy normalisation in view of the announced additional social and infrastructural measures.
+
+{Июль}
+
+Inflation is developing above the Bank of Russia’s forecast. Inflation expectations of households continue to grow, remaining close to their highest level for the last four years for more than six months. Monetary conditions remain accommodative given elevated inflation expectations and actual inflation. According to the Bank of Russia’s estimates, the Russian economy reached its pre-pandemic level in 2021 Q2. High-frequency indicators point to steady growth of consumer and investment demand. Inflation pressure from the labour market intensifies. Domestic demand will be influenced by the process of fiscal policy normalisation in view of the announced additional social and infrastructural measures.
+
+{Август}
+
+Inflation is developing above the Bank of Russia’s forecast. Inflation expectations of households continue to grow, remaining close to their highest level for the last four years for more than six months. Monetary conditions remain accommodative given elevated inflation expectations and actual inflation. According to the Bank of Russia’s estimates, the Russian economy reached its pre-pandemic level in 2021 Q2. High-frequency indicators point to steady growth of consumer and investment demand. Inflation pressure from the labour market intensifies. Domestic demand will be influenced by the process of fiscal policy normalisation in view of the announced additional social and infrastructural measures.
+
+{Сентябрь}
+
+Inflation is developing above the Bank of Russia’s forecast. Inflation expectations of households have held close to their four-year highs for more than six months. Monetary conditions have slightly tightened. The Russian economy reached its pre-pandemic level in 2021 Q2. Growth in real wages and households’ low propensity to save, driven by high inflation expectations, support growth in consumer activity, especially in non-food markets. Growing domestic and external demand and high corporate profits shore up investment activity.
+
+{Октябрь}
+
+Inflation is developing above the Bank of Russia’s July forecast. At the same time, the impact of one-off supply-side drivers of inflation translates into growing prices for a wider range of goods and services as inflation expectations of households and businesses remain high and unanchored. Monetary conditions have not seen any significant changes since the previous meeting of the Bank of Russia Board of Directors. High-frequency indicators suggest that the economy continued to grow in Q3 albeit at a somewhat slower pace. Rapid growth in lending, one-off budget payments, rising real wages and households’ low propensity to save, driven by high inflation expectations, support expansion in consumer activity, especially in non-food markets. Growing domestic and external demand and high corporate profits shore up investment activity.
+
+{Ноябрь}
+
+Inflation is developing above the Bank of Russia’s July forecast. At the same time, the impact of one-off supply-side drivers of inflation translates into growing prices for a wider range of goods and services as inflation expectations of households and businesses remain high and unanchored. Monetary conditions have not seen any significant changes since the previous meeting of the Bank of Russia Board of Directors. High-frequency indicators suggest that the economy continued to grow in Q3 albeit at a somewhat slower pace. Rapid growth in lending, one-off budget payments, rising real wages and households’ low propensity to save, driven by high inflation expectations, support expansion in consumer activity, especially in non-food markets. Growing domestic and external demand and high corporate profits shore up investment activity.
+
+{Декабрь}
+
+Inflation is developing above the Bank of Russia’s October forecast. The impact of one-off supply-side drivers of inflation is translating into growing prices for a wider range of goods and services as inflation expectations of households and businesses remain high and unanchored. Monetary conditions, although tightened since the previous Board meeting, are still estimated as neutral. Yields on medium- and long-term OFZs have also increased, including due to heightened geopolitical tensions. Economic activity is growing across a wide range of industries. The rapidly expanding lending, growth in real wages and households’ low propensity to save, driven by high inflation expectations, all support rising consumer activity, especially in non-food markets. Consumption of commercial services has approached its pre-pandemic level, despite the challenging epidemiological situation.
