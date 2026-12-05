@@ -42,6 +42,10 @@ class StandardDatasetCreator(BaseDatasetCreator):
         for i in range(nMonth, len(df)):
             prev_date = df.index[i - nMonth]
             current_date = df.index[i]
+            #df.to_excel('df.xlsx')
+            #print(f'df: {len(df)}, i = {i}, nMonth = {nMonth}, survey = {len(survey)}, idx = {i - nMonth + 1}')
+            #print(survey)
+
             llm_survey_date = survey.index[i - nMonth + 1]
 
             #CPI as target variable

@@ -54,12 +54,14 @@ modellingResults = [
         ('mlcluster_gemma3_27b_async_hard_data_-6d', 'Gemma 3 27b (hard data, 7d)'),
         ('mlcluster_gwen38_27b_async_news_hard_data_-6d', 'QWEN 3.8 (news + hard data, 7d)'),
         ('mlcluster_gemma3_27b_async_news_hard_data_-6d', 'Gemma 3 27b (news + hard data, 7d)'),
-        ('mlcluster_llama33_70b_async_news_hard_data_-6d', 'LLama 70b (news + hard data, 7d)')
+        ('mlcluster_llama33_70b_async_news_hard_data_-6d', 'LLama 70b (news + hard data, 7d)'),
+        ('local_datedgpt_llm_news_harddata_-6d_test', 'DatedGPT 1.5b (news + hard data, 7d'),
+        ('local_datedgpt_llm_harddata_-6d_test', 'DatedGPT 1.5b (hard data only, 7d)')
 ]
 
 #idx = [6, 31, 30, 21, 26, 28]
-idx = [6, 21]
-postfix = 'qwen_news'
+idx = [-1]
+postfix = 'datedgpt_news_data'
 modellingResults = [modellingResults[x] for x in idx]
 
 surveyResults = loadSurveyResults(rootFolder, modellingResults)

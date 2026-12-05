@@ -1,5 +1,5 @@
 import shutil
-from datetime import datetime
+from datetime import datetime, date
 from typing import Optional
 
 import pandas as pd
@@ -61,7 +61,7 @@ def extractDatesFromFile(
         offsetDays: int,
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None
-) -> list[datetime]:
+) -> list[date]:
     """
     Извлекает даты из заголовков Excel файла с возможностью фильтрации по диапазону.
 
@@ -95,7 +95,7 @@ def extractDatesFromFile(
 
     parsed_dates.sort()
 
-    return parsed_dates
+    return [x.date() for x in parsed_dates]
 
 def getDatesFromStrings(dates: list[str]):
     return [datetime.strptime(x, '%d.%m.%Y') for x in dates]

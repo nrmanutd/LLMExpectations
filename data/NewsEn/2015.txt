@@ -1,47 +1,47 @@
 {Январь}
 
-According to the results of the year 2014, inflation totaled 11.4% while core inflation was 11.2%. Meanwhile, in December 2014, monthly consumer price growth was 2.6% amid considerable ruble depreciation, growing inflation expectations and increased consumer demand for non-food items. Current monetary conditions set the ground for inflation decline in the medium run. Given lending rates hike and tighter borrower and collateral requirements, lending growth (adjusted for currency revaluation) slowed down. Real wage decrease and a slowdown in retail lending growth will result in lower consumer demand.
+Given lending rates hike and tighter borrower and collateral requirements, lending growth (adjusted for currency revaluation) slowed down. Real wage decrease and a slowdown in retail lending growth will result in lower consumer demand.
 
 {Февраль}
 
-According to the results of the year 2014, inflation totaled 11.4% while core inflation was 11.2%. Meanwhile, in December 2014, monthly consumer price growth was 2.6% amid considerable ruble depreciation, growing inflation expectations and increased consumer demand for non-food items. Current monetary conditions set the ground for inflation decline in the medium run. Given lending rates hike and tighter borrower and collateral requirements, lending growth (adjusted for currency revaluation) slowed down. Real wage decrease and a slowdown in retail lending growth will result in lower consumer demand.
+Given lending rates hike and tighter borrower and collateral requirements, lending growth (adjusted for currency revaluation) slowed down. Real wage decrease and a slowdown in retail lending growth will result in lower consumer demand.
 
 {Март}
 
-As of 10 March, annual consumer price growth rate stood at 16.7%. The high level of annual inflation is caused primarily by the supply-side factors, i.e. the ruble depreciation and external trade restrictions. January 2015 saw a continued fall in real wage growth and a sharp decline in consumer expenditures which exerts a restraining influence on the prices of goods and services. Given lending rates hike and tighter borrower and collateral requirements, annual lending growth (adjusted for currency revaluation) slowed down.
+Given lending rates hike and tighter borrower and collateral requirements, annual lending growth (adjusted for currency revaluation) slowed down.
 
 {Апрель}
 
-According to Bank of Russia estimates, as of 27 April, annual consumer price growth rate stood at 16.5%. High rates of annual inflation are conditioned primarily by short-term factors: ruble depreciation in late 2014 — January 2015 and external trade restrictions. Lower consumer demand amid contracting real income and ruble appreciation in the recent months curbed prices. Current monetary conditions also facilitate the slowdown in consumer price growth. The dynamics of the major macroeconomic indicators show a considerable GDP contraction in 2015 Q1. It is attested, among other things, by the on-going decline in production capacity and labour force utilisation, and a certain rise in the unemployment rate. A slowdown in consumer price growth will make room for inflation expectations decrease.
+The dynamics of the major macroeconomic indicators show a considerable GDP contraction in 2015 Q1. It is attested, among other things, by the on-going decline in production capacity and labour force utilisation, and a certain rise in the unemployment rate.
 
 {Май}
 
-According to Bank of Russia estimates, as of 27 April, annual consumer price growth rate stood at 16.5%. High rates of annual inflation are conditioned primarily by short-term factors: ruble depreciation in late 2014 — January 2015 and external trade restrictions. Lower consumer demand amid contracting real income and ruble appreciation in the recent months curbed prices. Current monetary conditions also facilitate the slowdown in consumer price growth. The dynamics of the major macroeconomic indicators show a considerable GDP contraction in 2015 Q1. It is attested, among other things, by the on-going decline in production capacity and labour force utilisation, and a certain rise in the unemployment rate. A slowdown in consumer price growth will make room for inflation expectations decrease.
+The dynamics of the major macroeconomic indicators show a considerable GDP contraction in 2015 Q1. It is attested, among other things, by the on-going decline in production capacity and labour force utilisation, and a certain rise in the unemployment rate.
 
 {Июнь}
 
-Having reached its peak in March annual inflation fell to 16.4% in April and 15.8% in May. Consumer price growth decline was conditioned primarily by lower consumer demand amid contracting real income, and also ruble appreciation in February-May. Moreover, prices have adjusted to external trade restrictions imposed in August 2014 without exerting inflationary pressure. Relatively tough monetary conditions are also conducive to inflation reduction. Major macroeconomic indicators demonstrate further economy cooling. It is attested, among other things, by the reduced number of new orders, the on-going decline in production capacity and labour force utilisation, and a certain rise in the unemployment rate. A slowdown in consumer price growth will make room for inflation expectations decrease.
+Major macroeconomic indicators demonstrate further economy cooling. It is attested, among other things, by the reduced number of new orders, the on-going decline in production capacity and labour force utilisation, and a certain rise in the unemployment rate.
 
 {Июль}
 
-Annual inflation temporarily accelerated in July, which was expected and caused by a greater increase in utility tariffs compared with 2014. Amid a considerable reduction in real income slack consumer demand hampers consumer price growth. Relatively tough monetary conditions also contain prices. Major macroeconomic indicators demonstrate further economy cooling. Low consumer and business confidence as well as decreased capacity and labour force utilisation are indicative of this. A slowdown in consumer price growth will make room for inflation expectations decrease.
+Major macroeconomic indicators demonstrate further economy cooling. Low consumer and business confidence as well as decreased capacity and labour force utilisation are indicative of this.
 
 {Август}
 
-Annual inflation temporarily accelerated in July, which was expected and caused by a greater increase in utility tariffs compared with 2014. Amid a considerable reduction in real income slack consumer demand hampers consumer price growth. Relatively tough monetary conditions also contain prices. Major macroeconomic indicators demonstrate further economy cooling. Low consumer and business confidence as well as decreased capacity and labour force utilisation are indicative of this. A slowdown in consumer price growth will make room for inflation expectations decrease.
+Major macroeconomic indicators demonstrate further economy cooling. Low consumer and business confidence as well as decreased capacity and labour force utilisation are indicative of this.
 
 {Сентябрь}
 
-Annual inflation rose from 15.6% in July to 15.8% in August. The ruble’s depreciation caused prices for a wide range of goods and services to accelerate, which was the reason for elevated inflation expectations, along with the July indexation of utility tariffs. The moderately tough monetary policy and weaker consumer demand on the back of significant contraction in real income are projected to hamper consumer price growth. The relatively tough monetary conditions also contain prices. According to Rosstat estimates, GDP in Q2 2015 dropped by 4.6%. However, the negative demographic trends keep unemployment low, while the labour market is adjusting to the new conditions largely through wage cuts and wider part-time employment. A slowdown in the annual consumer price growth will create prerequisites for further decrease in inflation expectations.
+According to Rosstat estimates, GDP in Q2 2015 dropped by 4.6%. However, the negative demographic trends keep unemployment low, while the labour market is adjusting to the new conditions largely through wage cuts and wider part-time employment.
 
 {Октябрь}
 
-Between September and October, annual inflation was slightly down. Inflation expectations, though having decreased as compared with September, remain elevated. The moderately tight monetary policy and the weak domestic demand driven by the low growth of the nominal income of the population, help constrain the growth of consumer prices. The moderately tight monetary conditions are also exerting downward pressure on prices. September saw a somewhat slower economic downturn, evidenced by key macroeconomic indicators. However, the negative demographic trends keep unemployment low, while the labour market is adjusting to the new conditions, largely through a decline in real wages and wider part-time employment. As a result, net exports will be a positive contributor to the annual output growth.
+September saw a somewhat slower economic downturn, evidenced by key macroeconomic indicators. However, the negative demographic trends keep unemployment low, while the labour market is adjusting to the new conditions, largely through a decline in real wages and wider part-time employment. As a result, net exports will be a positive contributor to the annual output growth.
 
 {Ноябрь}
 
-Between September and October, annual inflation was slightly down. Inflation expectations, though having decreased as compared with September, remain elevated. The moderately tight monetary policy and the weak domestic demand driven by the low growth of the nominal income of the population, help constrain the growth of consumer prices. The moderately tight monetary conditions are also exerting downward pressure on prices. September saw a somewhat slower economic downturn, evidenced by key macroeconomic indicators. However, the negative demographic trends keep unemployment low, while the labour market is adjusting to the new conditions, largely through a decline in real wages and wider part-time employment. As a result, net exports will be a positive contributor to the annual output growth.
+September saw a somewhat slower economic downturn, evidenced by key macroeconomic indicators. However, the negative demographic trends keep unemployment low, while the labour market is adjusting to the new conditions, largely through a decline in real wages and wider part-time employment. As a result, net exports will be a positive contributor to the annual output growth.
 
 {Декабрь}
 
-In the November to early December 2015 period, inflation slowdown continued. Consumer prices were rising slower thanks to the beneficial agricultural environment and a gradual exhaustion of the impact from the depreciation of the ruble of the July to August period, as well the weakness in consumer demand driven by low growth in nominal household incomes. In addition, inflation expectations of households escalated in November, although projected to decrease. The restraining pressure on prices also comes from the moderately tight monetary conditions. According to Rosstat’s tentative estimates, the annual pace of GDP drop decreased in Q3. As demographic conditions remain negative, unemployment was still low; the labour market was adjusting to the new conditions largely through declining real wages and wider part-time employment.
+According to Rosstat’s tentative estimates, the annual pace of GDP drop decreased in Q3. As demographic conditions remain negative, unemployment was still low; the labour market was adjusting to the new conditions largely through declining real wages and wider part-time employment.

@@ -164,12 +164,15 @@ class EnglishPromptBuilder(BasePromptBuilder):
             r"(?:"
             r"(?P<unchanged>не\s+изменил\w*)"
             r"|"
+            r"(?P<no_data>нет\s+информации)"
+            r"|"
             r"(?P<direction>повысил\w*|понизил\w*|подорожал\w*|подешевел\w*|"
             r"укрепил\w*|обесценил\w*)\s+на\s+"
             r"(?P<number>\d+(?:[.,]\d+)?)\s*%"
             r")",
             re.IGNORECASE,
         )
+
         decreasing = ("пониз", "подешев", "обесцен")
 
         def add_changes(fragment, values, line_no):
@@ -182,6 +185,7 @@ class EnglishPromptBuilder(BasePromptBuilder):
             while remaining:
                 match = change_pattern.match(remaining)
                 if match is None:
+                    print(text)
                     raise ValueError(
                         f"Строка {line_no}: неизвестная формулировка {remaining!r}"
                     )
@@ -200,6 +204,8 @@ class EnglishPromptBuilder(BasePromptBuilder):
 
                 if match["unchanged"]:
                     value = "0"
+                elif match["no_data"]:
+                    value = "no data"
                 else:
                     value = match["number"].replace(",", ".")
                     if match["direction"].lower().startswith(decreasing):
@@ -278,7 +284,7 @@ class EnglishPromptBuilder(BasePromptBuilder):
                 if group_name and group_name != previous_group:
                     lines.append(group_name)
                 previous_group = group_name
-                cells = [values.get(period, "NA") for period in periods]
+                cells = [values.get(period, "no data") for period in periods]
                 lines.append(f"{name} | " + " | ".join(cells))
 
             return "\n".join(lines)

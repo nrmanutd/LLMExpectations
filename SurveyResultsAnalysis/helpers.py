@@ -1,16 +1,11 @@
 import json
-import os
 import re
+import pandas as pd
+from datetime import date as dateType
+from typing import Optional, Union
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
-
-from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, Border, Side
-from openpyxl.formatting.rule import ColorScaleRule
-from openpyxl.utils import get_column_letter
-
-import pandas as pd
 
 from SurveyLogic.SurveyResults.InflationSurveyRespond import InflationSurveyRespond
 from experimentsConfiguration import ExperimentsConfiguration
@@ -94,6 +89,28 @@ def load_pdtable(folder: Path):
             'observable_12m': float(respond.observable_inflation_last_12m_pct),
             'expected_1m': expectedCategory,
             'observable_1m': observableCategory
+        })
+
+    return pd.DataFrame(rows)
+
+def load_pdtable_only_12m_expectations_from_localLLM(folder: Path):
+    files = os.listdir(folder)
+    files = [f for f in files if os.path.isfile(os.path.join(folder, f))]
+    files = [f for f in files if f.endswith('.json')]
+
+    rows = []
+    for file in files:
+        respond = load_respond_from_json(f'{folder}/{file}')
+
+        match = re.search(r'(\d+(?:[.,]\d+)?)\s*(%|percent|percentage|ppp|per|pp|.)', respond.expected_inflation_12m_pct_cat)
+        if not match:
+            print(respond.expected_inflation_12m_pct_cat)
+            continue
+
+        expectedInflation = float(match.group(1).replace(',', '.'))
+        rows.append({
+            'date': datetime.strptime(respond.target_date, "%d.%m.%Y"),
+            'expected_12m': expectedInflation,
         })
 
     return pd.DataFrame(rows)
@@ -291,13 +308,20 @@ def load_official_analytics_expectation(path: Path, datesMapPath: Path):
 
     return resultDf
 
-def load_from_official_statistics(fileName, offsetDays=0):
+def load_from_official_statistics(
+    fileName,
+    offsetDays: int = 0,
+    date: Optional[Union[pd.Timestamp, dateType, str]] = None,
+):
     """
-    Загружает данные из файла официальной статистики
+    Загружает данные из файла официальной статистики.
 
     Args:
         fileName (str): путь к файлу Excel
         offsetDays (int): количество дней для сдвига дат (по умолчанию 0)
+        date (pd.Timestamp | datetime.date | str | None): если задано,
+            возвращаются только записи с датой строго больше указанной.
+            По умолчанию None — возвращаются все записи (поведение как раньше).
 
     Returns:
         pd.DataFrame: DataFrame с датами в индексе, сдвинутыми на offsetDays
@@ -306,9 +330,9 @@ def load_from_official_statistics(fileName, offsetDays=0):
     directEstimations.rename(
         index={
             'наблюдаемая инфляция (в %)': 'observable_inflation',
-            'ожидаемая инфляция (в %)': 'expected_inflation'
+            'ожидаемая инфляция (в %)': 'expected_inflation',
         },
-        inplace=True
+        inplace=True,
     )
     directEstimations = directEstimations.T
     directEstimations.index = pd.to_datetime(directEstimations.index)
@@ -317,6 +341,16 @@ def load_from_official_statistics(fileName, offsetDays=0):
     if offsetDays != 0:
         directEstimations.index = directEstimations.index + pd.Timedelta(days=offsetDays)
         print(f"📅 Даты сдвинуты на {offsetDays} дней")
+
+    # Фильтрация по дате: строго больше указанной
+    if date is not None:
+        cutoff = pd.Timestamp(date)
+        before = len(directEstimations)
+        directEstimations = directEstimations[directEstimations.index > cutoff]
+        print(
+            f"🔎 Оставлено {len(directEstimations)} из {before} записей "
+            f"с датой > {cutoff.date()}"
+        )
 
     # Удаляем только первую строку, если в ней есть NaN
     if not directEstimations.empty:
@@ -329,6 +363,79 @@ def load_from_official_statistics(fileName, offsetDays=0):
 
     return directEstimations
 
+def cbr_median(values):
+    """
+    Уточнённая медиана по сгруппированным данным
+    на основе методики Банка России / инФОМ.
+
+    values: численные оценки инфляции в процентах
+            (например, 12.5 означает 12.5%).
+    """
+
+    values = np.asarray(values.dropna(), dtype=float)
+    values = values[np.isfinite(values)]
+
+    n = len(values)
+
+    if n == 0:
+        return np.nan
+
+    # Отдельные категории: дефляция и нулевая инфляция
+    n_negative = np.sum(values < 0)
+    n_zero = np.sum(values == 0)
+
+    target = n / 2.0
+
+    # Медиана попадает в категорию дефляции
+    if n_negative >= target:
+        return -5.0
+
+    # Медиана попадает в категорию отсутствия роста цен
+    if n_negative + n_zero >= target:
+        return 0.0
+
+    # Границы интервалов для положительной инфляции
+    bins = np.array([
+        0.0, 2.5, 5.5, 8.5, 12.5,
+        16.5, 20.5, 25.5, 30.5,
+        40.5, 50.5, np.inf
+    ])
+
+    positive = values[values > 0]
+
+    # Число ответов в каждом интервале
+    counts, _ = np.histogram(positive, bins=bins)
+
+    # Накопленное количество ответов
+    cumulative = n_negative + n_zero + np.cumsum(counts)
+
+    # Индекс медианного интервала
+    idx = np.searchsorted(cumulative, target, side='left')
+
+    # Нижняя и верхняя границы медианного интервала
+    lower = bins[idx]
+    upper = bins[idx + 1]
+
+    # Условная верхняя граница открытого интервала
+    if np.isinf(upper):
+        upper = 99.5
+
+    # Количество ответов до медианного интервала
+    count_before = (
+        n_negative + n_zero
+        if idx == 0
+        else cumulative[idx - 1]
+    )
+
+    # Количество ответов внутри медианного интервала
+    count_inside = counts[idx]
+
+    # Линейная интерполяция внутри интервала
+    median = lower + (upper - lower) * (
+        (target - count_before) / count_inside
+    )
+
+    return float(median)
 
 def aggregate_survey(surveys):
     """
@@ -343,17 +450,16 @@ def aggregate_survey(surveys):
 
     # Определяем функции агрегации
     agg_funcs = {
-        'observable_12m': ['mean', 'median', lambda x: x.quantile(0.25),
-                          lambda x: x.quantile(0.75), 'std', 'count'],
-        'expected_12m': ['mean', 'median', lambda x: x.quantile(0.25),
-                        lambda x: x.quantile(0.75), 'std', 'count']
+        #'observable_12m': ['mean', 'median', lambda x: x.quantile(0.25), lambda x: x.quantile(0.75), 'std', 'count'],
+        #'expected_12m': ['mean', 'median', lambda x: x.quantile(0.25), lambda x: x.quantile(0.75), 'std', 'count']
+        'expected_12m': ['mean', cbr_median, lambda x: x.quantile(0.25), lambda x: x.quantile(0.75), 'std', 'count']
     }
 
     quarterly_agg_df = surveys.groupby('date').agg(agg_funcs)
 
     # Переименовываем колонки
     quarterly_agg_df.columns = [
-        'obs_mean', 'obs_median', 'obs_q25', 'obs_q75', 'obs_std', 'obs_count',
+        #'obs_mean', 'obs_median', 'obs_q25', 'obs_q75', 'obs_std', 'obs_count',
         'exp_mean', 'exp_median', 'exp_q25', 'exp_q75', 'exp_std', 'exp_count'
     ]
 
@@ -716,7 +822,7 @@ def saveMatricesToExcel(matrices, headers, filePrefix, row_names, col_names,
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, Border, Side, PatternFill
     from openpyxl.formatting.rule import (
-        ColorScaleRule, CellIsRule, FormatObject, Rule
+        ColorScaleRule, CellIsRule
     )
     from openpyxl.utils import get_column_letter
 

@@ -11,12 +11,18 @@ from SurveyResultsAnalysis.RegressionAnalysis.Learning.RegressionVariablesProvid
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.RidgeLearner import RidgeLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.XGBoostLearner import XGBoostLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.XGBoostLearner_Optuna import XGBoostHyperparametersLearner
-from SurveyResultsAnalysis.helpers import load_pdtable, aggregate_survey
+from SurveyResultsAnalysis.helpers import load_pdtable, aggregate_survey, \
+    load_pdtable_only_12m_expectations_from_localLLM
 
 
 def _load_one(rootFolder: Path, folder: str, name: str):
     f = rootFolder / folder
-    s = load_pdtable(f)
+
+    if 'QWEN' in name or 'LLama' in name or 'Gemma' in name:
+        s = load_pdtable(f)
+    else:
+        s = load_pdtable_only_12m_expectations_from_localLLM(f)
+
     s = aggregate_survey(s)
     s.to_excel('survey.xlsx')
     return name, s
