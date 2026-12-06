@@ -65,7 +65,7 @@ def getCategory(answeredCategory: str, type: str):
 
     raise ValueError(f'Unknown answer category: {answeredCategory}')
 
-def load_pdtable(folder: Path):
+def load_pdtable(folder: Path, cutoffDate: str):
     files = os.listdir(folder)
     files = [f for f in files if os.path.isfile(os.path.join(folder, f))]
     files = [f for f in files if f.endswith('.json')]
@@ -91,9 +91,15 @@ def load_pdtable(folder: Path):
             'observable_1m': observableCategory
         })
 
-    return pd.DataFrame(rows)
+    cutoff = datetime.strptime(cutoffDate, "%Y.%m.%d")
+    df = pd.DataFrame(rows)
 
-def load_pdtable_only_12m_expectations_from_localLLM(folder: Path):
+    if df.empty:
+        return df
+
+    return df.loc[df["date"] > cutoff].reset_index(drop=True)
+
+def load_pdtable_only_12m_expectations_from_localLLM(folder: Path, cutoffDate: str):
     files = os.listdir(folder)
     files = [f for f in files if os.path.isfile(os.path.join(folder, f))]
     files = [f for f in files if f.endswith('.json')]
@@ -113,7 +119,13 @@ def load_pdtable_only_12m_expectations_from_localLLM(folder: Path):
             'expected_12m': expectedInflation,
         })
 
-    return pd.DataFrame(rows)
+    cutoff = datetime.strptime(cutoffDate, "%Y.%m.%d")
+    df = pd.DataFrame(rows)
+
+    if df.empty:
+        return df
+
+    return df.loc[df["date"] > cutoff].reset_index(drop=True)
 
 def load_pdtable_with_repeats(folder: str):
     dates = pd.date_range(start='2016-01-01', end='2026-01-01', freq='QS', inclusive='both').tolist()
@@ -463,7 +475,7 @@ def aggregate_survey(surveys):
         'exp_mean', 'exp_median', 'exp_q25', 'exp_q75', 'exp_std', 'exp_count'
     ]
 
-    print(quarterly_agg_df.head())
+    #print(quarterly_agg_df.head())
 
     return quarterly_agg_df
 

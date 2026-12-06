@@ -17,7 +17,7 @@ from experimentsConfiguration import ExperimentsConfiguration
 
 promptLanguage = 'en'
 offsetDays = -6
-experimentUniqueName=f'local_datedgpt_llm_harddata_{offsetDays}d_test'
+experimentUniqueName=f'local_pit_llm_news_harddata_{offsetDays}d'
 profilesFolder = Path('./data/Target profiles')
 profilesCount = 100
 resultsFolder = Path('data/SurveyResults/')/experimentUniqueName
@@ -41,7 +41,7 @@ cfg = ExperimentsConfiguration(
     useKeyRateIncrements=True,
     usePreviousInflationExpectations=False,
     usePolitics=False,
-    useNews=False,
+    useNews=True,
     useANews=False
     )
 
@@ -58,11 +58,12 @@ surveyerFactory = SurveyerFactory(logger)
 
 #surveyer = surveyerFactory.createAsyncBothubSurveyer('qwen3.8-27b')
 #surveyer = surveyerFactory.createAsyncBothubSurveyer('gemma-3-27b-it')
-#surveyer = surveyerFactory.createAsyncBothubSurveyer('llama-3.3-70b-instruct')
+#surveyer = surveyerFactory.cre ateAsyncBothubSurveyer('llama-3.3-70b-instruct')
 #deepseek-chat-v3-0324
 
 #surveyer = surveyerFactory.createAsyncAITunnelSurveyer('qwen3.6-27b')
-surveyer = surveyerFactory.createDatedGPTSurveyer('LLMModels\\datedgpt')
+#surveyer = surveyerFactory.createChronoGPTSurveyer('LLMModels\\chrono')
+surveyer = surveyerFactory.createPITSurveyer('LLMModels\\pit')
 #surveyer = surveyerFactory.createStubSurveyer()
 
 surveySerializer = SurveySerializer(resultsFolder)

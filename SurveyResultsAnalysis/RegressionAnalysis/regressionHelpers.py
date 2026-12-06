@@ -15,23 +15,23 @@ from SurveyResultsAnalysis.helpers import load_pdtable, aggregate_survey, \
     load_pdtable_only_12m_expectations_from_localLLM
 
 
-def _load_one(rootFolder: Path, folder: str, name: str):
+def _load_one(rootFolder: Path, folder: str, name: str, cutoffDate: str):
     f = rootFolder / folder
 
     if 'QWEN' in name or 'LLama' in name or 'Gemma' in name:
-        s = load_pdtable(f)
+        s = load_pdtable(f, cutoffDate)
     else:
-        s = load_pdtable_only_12m_expectations_from_localLLM(f)
+        s = load_pdtable_only_12m_expectations_from_localLLM(f, cutoffDate)
 
     s = aggregate_survey(s)
     s.to_excel('survey.xlsx')
     return name, s
 
-def loadSurveyResults(rootFolder: Path, surveyResults, max_workers: int = 12):
+def loadSurveyResults(rootFolder: Path, surveyResults, cutoffDate: str, max_workers: int = 12):
     models = {}
     with ThreadPoolExecutor(max_workers=max_workers) as ex:
         futures = [
-            ex.submit(_load_one, rootFolder, folder, name)
+            ex.submit(_load_one, rootFolder, folder, name, cutoffDate)
             for folder, name in surveyResults
         ]
         for fut in as_completed(futures):

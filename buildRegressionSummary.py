@@ -60,7 +60,8 @@ modellingResults = [
         ('mlcluster_gemma3_27b_async_news_hard_data_-6d', 'Gemma 3 27b (news + hard data, 7d)'),
         ('mlcluster_llama33_70b_async_news_hard_data_-6d', 'LLama 70b (news + hard data, 7d)'),
         ('local_datedgpt_llm_news_harddata_-6d_test', 'DatedGPT 1.5b (news + hard data, 7d)'),
-        ('local_datedgpt_llm_harddata_-6d_test', 'DatedGPT 1.5b (hard data only, 7d)')
+        ('local_datedgpt_llm_harddata_-6d_test', 'DatedGPT 1.5b (hard data only, 7d)'),
+        ('local_datedgpt_llm_news_-6d_test', 'DatedGPT 1.5b (news only, 7d)')
 ]
 
 averagingMode = False
@@ -68,11 +69,12 @@ bucketSize = 3
 
 #idx = [6, 31, 30, 21, 26, 28, 32, 33, 34]
 idx = [6, 31, 30, 36, 32, 33, 34, 35]
+
 featuresDescriptionPath = Path('data/LLMSurveys_Configurations_harddata.xlsx')
 
-#data_type = 'hard_data'
+data_type = 'hard_data'
 #data_type = 'custom_data'
-data_type = 'only_new_data (2)'
+#data_type = 'only_new_data (2)'
 #idx = range(len(modellingResults))
 #featuresDescriptionPath = Path('data/LLMSurveys_Configurations.xlsx')
 
@@ -97,18 +99,20 @@ variables = ['IE', 'CPI']
 #learnersNames = ['AR(2)', 'ARX(2)', 'Ridge', 'XGBoost']
 #learnersNames = ['Ridge', 'Elastic Net', 'XGBoost']
 #learnersNames = ['AR(2)', 'XGBoost', 'Ridge']
-learnersNames = ['AR(2)', 'XGBoost', 'XGBoostHS']
+#learnersNames = ['AR(2)', 'XGBoost', 'XGBoostHS']
+
 #learnersNames = ['XGBoost', 'XGBoostHS']
-#learnersNames = ['ARX(2)', 'XGBoost', 'XGBoostHS']
+learnersNames = ['ARX(2)', 'XGBoost', 'XGBoostHS']
 
 includeDatesFilter = []
 #excludeDatesFilter = [('До 01.01.2022', '2022-01-01', '2027-02-01'), ('Без начала СВО 23.02.22-01.06.22', '2022-02-23', '2022-06-01'), ('Весь период', '2030-01-01', '2030-01-02'), ('После 01.01.2022', '2000-01-01', '2022-01-01')]
 excludeDatesFilter = [('Весь период', '2030-01-01', '2030-01-02')]
+startCutoffDate = '2014.01.01'
 
-surveyResults = loadSurveyResults(rootFolder, modellingResults)
+surveyResults = loadSurveyResults(rootFolder, modellingResults, startCutoffDate)
 surveyResults, modellingResults = transformInputSurveys(averagingMode, surveyResults, modellingResults, bucketSize)
 
-directEstimations = load_from_official_statistics(configuration.inflationExpectations, 1, '2014.01.01')
+directEstimations = load_from_official_statistics(configuration.inflationExpectations, 1, startCutoffDate)
 
 inflationProvider = PromptBuilderFactory.createInflationProvider()
 usdrubRateProvider = PromptBuilderFactory.createCurrencyProvider()
@@ -172,6 +176,7 @@ for i_learner in range(len(learnersNames)):
                                 for i in range(len(modellingResults)):
                                     print(f'[{time.time() - tStart:.2f}s] Model #{i + 1} of {len(modellingResults)}: {modellingResults[i][1]}')
                                     modelKey = modellingResults[i][1]
+                                    print(modelKey)
 
                                     survey = surveyResults[modelKey]
                                     baseVariables = variablesProvider.getBaseVariables(modelKey)
@@ -184,6 +189,7 @@ for i_learner in range(len(learnersNames)):
                                         baseModelVariables[0].append('X7')
 
                                     cutoff_date = next(v for k, v in cutoffs[1].items() if k in modelKey)
+                                    print(cutoff_date)
                                     results = Parallel(n_jobs=-1, backend="loky", verbose=10)(#n_jobs=-1
                                         delayed(process_one_j)(
                                             j, survey, surveyRegressionService, targetModelVariables, baseModelVariables,
@@ -206,7 +212,7 @@ for i_learner in range(len(learnersNames)):
                                         if not isOOS:
                                             adjRSquared[i, j] = res['adjRSquared']
 
-                                filePrefix = f'{outputFolder}\\{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{learnerName}_db_dgpt_({len(modellingResults)})'
+                                filePrefix = f'{outputFolder}\\{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{learnerName}_db_dgpt({len(modellingResults)})'
                                 saveMatricesToExcel(matrices, headers, filePrefix, row_names, col_names, green_max_flags, featuresMatrix)
 
                                 targetFilePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_{'dummy' if isDummy else 'no_dummy'}_db_new_dgpt'

@@ -21,7 +21,9 @@ class EnglishPromptBuilder(BasePromptBuilder):
         """Переводит системный промпт или полный промпт вида «данные + задача»."""
 
         if text == prompts.systemPrompt:
-            return prompts.systemPromptEn
+            return prompts.systemPromptEn.replace(
+                "The price tables", "The price figures"
+            )
 
         task_ru = prompts.taskPrompt
         if not task_ru:
@@ -90,7 +92,7 @@ class EnglishPromptBuilder(BasePromptBuilder):
         return result
 
     def _translate_statistics(self, text: str) -> str:
-        """Преобразует русские блоки цен, общей инфляции и курса в английские таблицы."""
+        """Преобразует русские блоки статистики в компактный английский текст без таблиц."""
 
         products = {
             "Хлеб и булочные изделия из пшеничной муки":
@@ -233,7 +235,7 @@ class EnglishPromptBuilder(BasePromptBuilder):
             if heading in sections:
                 section = sections[heading]
                 if section == "news":
-                    news_lines.append("Bank of Russia statement\n")
+                    news_lines.append("Previously published Bank of Russia statement\n")
                 group = None
                 continue
 
@@ -266,34 +268,44 @@ class EnglishPromptBuilder(BasePromptBuilder):
 
         unit_order = {"day": 0, "week": 1, "month": 2}
 
-        def render_table(title, rows):
-            # Один набор столбцов на таблицу. Если у товара отсутствует
-            # промежуточный горизонт, остальные числа сохраняют свои позиции.
+        def period_label(period):
+            unit, count = period
+            return f"{count} {unit}" + ("s" if count != 1 else "")
+
+        def percent(value):
+            return value if value == "no data" else f"{value}%"
+
+        def render_prices(title, rows):
+            # Общий порядок горизонтов экономит токены. Пропуски сохраняют
+            # свои позиции и не заменяются нулями.
             periods = sorted(
                 {period for _, _, values in rows for period in values},
                 key=lambda p: (unit_order[p[0]], p[1]),
             )
-            labels = [
-                f"{count} {unit}" + ("s" if count != 1 else "")
-                for unit, count in periods
-            ]
-            lines = [f"{title} | " + " | ".join(labels)]
+            labels = ", ".join(period_label(p) for p in periods)
+            lines = [f"{title}. Changes over the past {labels}, respectively."]
             previous_group = None
-
             for group_name, name, values in rows:
                 if group_name and group_name != previous_group:
-                    lines.append(group_name)
+                    lines.append(f"{group_name}:")
                 previous_group = group_name
-                cells = [values.get(period, "no data") for period in periods]
-                lines.append(f"{name} | " + " | ".join(cells))
-
+                cells = [percent(values.get(p, "no data")) for p in periods]
+                lines.append(f"{name}: " + ", ".join(cells) + ".")
             return "\n".join(lines)
+
+        def render_changes(values):
+            # Для агрегатов явно подписываем каждый горизонт, в том числе
+            # при неполном наборе наблюдений.
+            periods = sorted(values, key=lambda p: (unit_order[p[0]], p[1]))
+            return "; ".join(
+                f"past {period_label(p)}: {percent(values[p])}" for p in periods
+            ) + "."
 
         blocks = []
 
         for unit, title in (
-            ("week", "Russia: price changes over recent weeks (%)"),
-            ("month", "Respondent's region: price changes over completed calendar months (%)"),
+            ("week", "Observed prices in Russia"),
+            ("month", "Observed prices in the respondent's region"),
         ):
             rows = []
             for (group_name, name), values in product_rows.items():
@@ -306,7 +318,7 @@ class EnglishPromptBuilder(BasePromptBuilder):
                     rows.append((group_name, name, selected))
 
             if rows:
-                blocks.append(render_table(title, rows))
+                blocks.append(render_prices(title, rows))
 
         totals = []
         for key, label in (("region", "Respondent's region"), ("russia", "Russia")):
@@ -315,19 +327,26 @@ class EnglishPromptBuilder(BasePromptBuilder):
                 totals.append((None, label, values))
 
         if totals:
-            blocks.append(render_table("Overall consumer price change (%), Rosstat", totals))
+            blocks.append(
+                "Observed overall consumer price changes (Rosstat).\n"
+                + "\n".join(f"{label}: {render_changes(values)}"
+                            for _, label, values in totals)
+            )
 
         fx = aggregate_rows["fx"]
         if fx:
-            blocks.append(render_table(
-                "Ruble value against the US dollar (% change, positive = stronger ruble)",
-                [(None, "Ruble", fx)],
-            ))
+            blocks.append(
+                "Past changes in the ruble value against the US dollar "
+                "(positive means a stronger ruble).\n"
+                + render_changes(fx)
+            )
 
         note = (
-            "The tables show cumulative percentage changes over past periods. "
-            "The periods overlap. Monthly changes are measured over completed calendar months."
+            "All price and exchange rate figures describe cumulative changes "
+            "over past, overlapping periods, not forecasts. "
+            "Monthly price changes refer to completed calendar months."
         )
+
         if blocks:
             blocks.insert(0, note)
 
@@ -335,6 +354,6 @@ class EnglishPromptBuilder(BasePromptBuilder):
             blocks.append("".join(news_lines))
 
         if rate_lines:
-            blocks.append("Bank of Russia key rate decisions\n" + "\n".join(rate_lines))
+            blocks.append("Past Bank of Russia key rate decisions\n" + "\n".join(rate_lines))
 
         return "\n\n".join(blocks)
