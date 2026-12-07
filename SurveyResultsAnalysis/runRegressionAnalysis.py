@@ -55,17 +55,20 @@ modellingResults = [
         ('mlcluster_gwen38_27b_async_news_hard_data_-6d', 'QWEN 3.8 (news + hard data, 7d)'),
         ('mlcluster_gemma3_27b_async_news_hard_data_-6d', 'Gemma 3 27b (news + hard data, 7d)'),
         ('mlcluster_llama33_70b_async_news_hard_data_-6d', 'LLama 70b (news + hard data, 7d)'),
-        ('local_datedgpt_llm_news_harddata_-6d_test', 'DatedGPT 1.5b (news + hard data, 7d'),
-        ('local_datedgpt_llm_harddata_-6d_test', 'DatedGPT 1.5b (hard data only, 7d)')
+        ('local_datedgpt_llm_news_harddata_-6d_test', 'DatedGPT 1.5b (news + hard data, 7d)'),
+        ('local_datedgpt_llm_harddata_-6d_test', 'DatedGPT 1.5b (hard data only, 7d)'),
+        ('local_pit_llm_news_harddata_-6d', 'PITGPT 4b (news + hard data, 7d)'),
+        ('local_chrono_llm_news_harddata_-6d', 'Chrono 1.5b (news + hard data, 7d)'),
+        ('local_datedGPT_llm_news_harddata_-6d', 'DatedGPT 1.5b (news + hard data, 7d)')
 ]
 
 #idx = [6, 31, 30, 21, 26, 28]
-idx = [-1]
-postfix = 'datedgpt_news_data'
+idx = [37, 38, 39]
+postfix = 'pit_chrono_dgpt_news_data'
 modellingResults = [modellingResults[x] for x in idx]
-
-surveyResults = loadSurveyResults(rootFolder, modellingResults)
-directEstimations = load_from_official_statistics(visualizationConfiguration.directInflationEstimationsPath, 1)
+cutoffDate = '2014.01.01'
+surveyResults = loadSurveyResults(rootFolder, modellingResults, cutoffDate)
+directEstimations = load_from_official_statistics(visualizationConfiguration.directInflationEstimationsPath, 1, cutoffDate)
 officialInflation = load_official_inflation(visualizationConfiguration.officialInflationPath)
 usdrubRate = load_usdrub(visualizationConfiguration.usdrubPath)
 visualizer = RegressionVisualizer()

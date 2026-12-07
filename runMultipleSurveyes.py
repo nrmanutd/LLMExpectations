@@ -17,13 +17,13 @@ from experimentsConfiguration import ExperimentsConfiguration
 
 promptLanguage = 'en'
 offsetDays = -6
-experimentUniqueName=f'local_pit_llm_news_harddata_{offsetDays}d'
+experimentUniqueName=f'local_datedGPT_llm_news_harddata_{offsetDays}d'
 profilesFolder = Path('./data/Target profiles')
 profilesCount = 100
 resultsFolder = Path('data/SurveyResults/')/experimentUniqueName
 copyPromptTemplatesToFolder(Path('SurveyLogic/PromptBuilders/Prompts/'), resultsFolder/'Prompts')
 
-surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays, start_date=datetime.strptime('2014.01.01', '%Y.%m.%d'))
+surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays, start_date=datetime.strptime('2019.12.04', '%Y.%m.%d'))
 #surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays)
 
 #surveyDates = getDatesRowWithMonthlyStep('2020.12.01', '2021.01.01')
@@ -62,8 +62,9 @@ surveyerFactory = SurveyerFactory(logger)
 #deepseek-chat-v3-0324
 
 #surveyer = surveyerFactory.createAsyncAITunnelSurveyer('qwen3.6-27b')
-#surveyer = surveyerFactory.createChronoGPTSurveyer('LLMModels\\chrono')
-surveyer = surveyerFactory.createPITSurveyer('LLMModels\\pit')
+surveyer = surveyerFactory.createDatedGPTSurveyer()
+#surveyer = surveyerFactory.createChronoGPTSurveyer()
+#surveyer = surveyerFactory.createPITSurveyer()
 #surveyer = surveyerFactory.createStubSurveyer()
 
 surveySerializer = SurveySerializer(resultsFolder)

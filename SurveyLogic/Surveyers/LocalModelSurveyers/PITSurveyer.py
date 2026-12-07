@@ -1,7 +1,7 @@
+import calendar
 import gc
 import math
 import re
-import calendar
 from datetime import date
 from pathlib import Path
 
@@ -9,9 +9,13 @@ import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
 from SurveyLogic.Surveyers.LocalModelSurveyers.LocalVintageSurveyer import LocalVintageSurveyer
+from SurveyLogic.Surveyers.LocalModelSurveyers.NumericProbabilityScorer import (
+    DEFAULT_ANSWER_PREFIX, FullForwardBackend, HFCacheBackend, HFTreeBackend,
+    NumericProbabilityScorer, select_backend,
+)
 
 CUTOFFS = {}
-for year in range(2013, 2025, 5):
+for year in range(2013, 2025):
     month = 11 if year == 2015 else 12
     CUTOFFS[year] = date(year, month, calendar.monthrange(year, month)[1])
 
@@ -32,7 +36,8 @@ class PITSurveyer(LocalVintageSurveyer):
                  precision="fp16_offload", debug=True, mode="distribution",
                  numeric_min=-10, numeric_max=100, statistic="mean",
                  numeric_mass_threshold=0.0,
-                 answer_prefix="My estimate of annual inflation in percent is"):
+                 answer_prefix=DEFAULT_ANSWER_PREFIX, scoring_batch_size=2,
+                 scoring_backend="auto", scoring_full_batch_size=1):
         super().__init__(CUTOFFS.values(), logger)
         if not 1 <= max_new_tokens < 2048:
             raise ValueError("max_new_tokens must be 1..2047")
@@ -47,24 +52,34 @@ class PITSurveyer(LocalVintageSurveyer):
         self.top_p = top_p
         self.precision = precision
         self.debug = debug
-        if mode not in {"distribution", "free"}:
-            raise ValueError("mode must be distribution or free")
-        if statistic not in {"mean", "median", "mode"}:
-            raise ValueError("statistic must be mean, median or mode")
-        if not isinstance(numeric_min, int) or not isinstance(numeric_max, int) or numeric_min > numeric_max:
-            raise ValueError("Invalid integer candidate range")
-        if not 0 <= numeric_mass_threshold <= 1:
-            raise ValueError("numeric_mass_threshold must be in [0, 1]")
+        if mode not in {"distribution", "distribution_multi_token", "free"}:
+            raise ValueError("mode must be distribution, distribution_multi_token or free")
+        if not isinstance(scoring_batch_size, int) or scoring_batch_size < 1:
+            raise ValueError("scoring_batch_size must be a positive integer")
+        if scoring_backend not in {"auto", "trie", "cache", "full"}:
+            raise ValueError("scoring_backend must be auto, trie, cache or full")
         self.mode = mode
+        self.scoring_batch_size = scoring_batch_size
+        if not isinstance(scoring_full_batch_size, int) or scoring_full_batch_size < 1:
+            raise ValueError("scoring_full_batch_size must be a positive integer")
+        self.scoring_full_batch_size = scoring_full_batch_size
+        self.scoring_backend = scoring_backend
         self.numeric_min = numeric_min
         self.numeric_max = numeric_max
         self.statistic = statistic
         self.numeric_mass_threshold = numeric_mass_threshold
         self.answer_prefix = answer_prefix
         self.last_distribution = None
-        self._numeric_token_cache = None
+        self.numeric_scorer = NumericProbabilityScorer(
+            numeric_min, numeric_max, statistic, numeric_mass_threshold, debug)
+        self._scoring_cache_ok = None
+        self._scoring_tree_ok = None
 
     def _load(self, cutoff):
+        self._scoring_cache_ok = None
+        self._scoring_tree_ok = None
+        self.last_distribution = None
+        self.numeric_scorer.last_distribution = None
         name = model_name(cutoff.year)
         folder = self.root / name
         ready = folder / "revision.txt"
@@ -97,8 +112,10 @@ class PITSurveyer(LocalVintageSurveyer):
         return f"Diamegs/{name}", ready.read_text(encoding="ascii").strip()
 
     def _unload(self):
+        self._scoring_cache_ok = None
+        self._scoring_tree_ok = None
+        self.numeric_scorer.last_distribution = None
         self.model = self.tokenizer = None
-        self._numeric_token_cache = None
         self.last_distribution = None
         gc.collect()
         if torch.cuda.is_available():
@@ -150,111 +167,31 @@ class PITSurveyer(LocalVintageSurveyer):
             self.logger.logDebug(f"PIT raw ({stop_reason}): {raw!r}; ids={generated}")
         return raw.partition("<|end|>")[0].strip()
 
-    def _numeric_tokens(self):
-        """Map single-token integer spellings to values (including whitespace variants).
-
-        Scan once per vintage so alternate token spellings are not lost.
-        A token is counted only once. Multi-token numbers are not scored.
-        """
-        if self._numeric_token_cache is not None:
-            return self._numeric_token_cache
-        special = set(self.tokenizer.all_special_ids)
-        candidates = {}
-        for token_id in sorted(set(self.tokenizer.get_vocab().values())):
-            if token_id in special:
-                continue
-            piece = self.tokenizer.decode([token_id], skip_special_tokens=False,
-                                          clean_up_tokenization_spaces=False)
-            # Accept only an entire signed integer, optionally with a percent sign.
-            match = re.fullmatch(r"[ \t]*([+-]?[0-9]+)[ \t]*%?[ \t]*", piece)
-            if match is None:
-                continue
-            value = int(match[1])
-            if self.numeric_min <= value <= self.numeric_max:
-                candidates[token_id] = value
-        self._numeric_token_cache = candidates
-        return candidates
-
     @torch.inference_mode()
     def _numeric_distribution(self, text):
-        encoded = self.tokenizer(text, return_tensors="pt")
-        device = self.model.get_input_embeddings().weight.device
-        inputs = encoded["input_ids"].to(device)
-        limit = min(2048, getattr(self.model.config, "max_position_embeddings", 2048) or 2048)
-        if inputs.shape[1] + 1 > limit:
-            raise ValueError(f"{inputs.shape[1]} prompt + 1 reserved > {limit}")
         self.last_distribution = None
-        # Exactly one forward pass. Normalize over the real tokenizer vocabulary,
-        # not padded output rows. Do not apply temperature/top-p to these logits.
-        logits = self.model(input_ids=inputs, use_cache=False).logits[0, -1].float()
-        vocab_ids = sorted(set(self.tokenizer.get_vocab().values()))
-        if not vocab_ids or vocab_ids[-1] >= logits.numel():
-            raise ValueError("PIT tokenizer and model vocabulary sizes are incompatible")
-        valid_ids = torch.tensor(vocab_ids, device=logits.device, dtype=torch.long)
-        valid_logits = logits.index_select(0, valid_ids)
-        if not torch.isfinite(valid_logits).all().item():
-            raise ArithmeticError(f"Non-finite PIT logits ({self.precision})")
-        log_z = torch.logsumexp(valid_logits, dim=0)
-
-        # Verify the actual decoded continuation in context: standalone decoding
-        # can hide leading spaces or other tokenizer-specific behavior.
-        context_ids = inputs[0].tolist()
-        decoded_context = self.tokenizer.decode(context_ids, skip_special_tokens=False,
-                                                clean_up_tokenization_spaces=False)
-        candidates = {}
-        for token_id, value in self._numeric_tokens().items():
-            decoded = self.tokenizer.decode(context_ids + [token_id], skip_special_tokens=False,
-                                            clean_up_tokenization_spaces=False)
-            if not decoded.startswith(decoded_context):
-                continue
-            suffix = decoded[len(decoded_context):]
-            match = re.fullmatch(r"[ \t]*([+-]?[0-9]+)[ \t]*%?[ \t]*", suffix)
-            if match is not None and int(match[1]) == value:
-                candidates[token_id] = value
-        if not candidates:
-            raise ValueError("No valid single-token numerical candidates")
-        token_ids = list(candidates)
-        candidate_logits = logits.index_select(0, torch.tensor(token_ids, device=logits.device))
-        log_mass = (torch.logsumexp(candidate_logits, dim=0) - log_z).item()
-        mass = math.exp(log_mass)
-        weights = torch.softmax(candidate_logits, dim=0).tolist()
-        distribution = {}
-        for token_id, weight in zip(token_ids, weights):
-            value = candidates[token_id]
-            distribution[value] = distribution.get(value, 0.0) + weight
-        distribution = dict(sorted(distribution.items()))
-        mean = sum(x * p for x, p in distribution.items())
-        cumulative = 0.0
-        median = next(reversed(distribution))
-        for x, p in distribution.items():
-            cumulative += p
-            if cumulative >= 0.5:
-                median = x
-                break
-        mode = max(distribution, key=distribution.get)
-        std = math.sqrt(sum(p * (x - mean) ** 2 for x, p in distribution.items()))
-        result = dict(mean=mean, median=median, mode=mode, std=std,
-                      numeric_mass=mass, log_numeric_mass=log_mass,
-                      distribution=distribution, prompt_tokens=inputs.shape[1],
-                      missing_values=[x for x in range(self.numeric_min, self.numeric_max + 1)
-                                      if x not in distribution])
-        self.last_distribution = result
-        self.logger.logDebug(
-            f"PIT numeric: mean={mean:.4f}, median={median}, mode={mode}, "
-            f"std={std:.4f}, mass={mass:.6g}, log_mass={log_mass:.4f}, "
-            f"coverage={len(distribution)}/{self.numeric_max-self.numeric_min+1}, "
-            f"prompt_tokens={inputs.shape[1]}")
-        if self.debug:
-            self.logger.logDebug(f"PIT missing candidates: {result['missing_values']}")
-            self.logger.logDebug("PIT top numerical answers: " + repr(
-                sorted(distribution.items(), key=lambda item: item[1], reverse=True)[:10]))
-            self.logger.logDebug("PIT numerical distribution: " + repr(distribution))
-        if self.numeric_mass_threshold > 0 and log_mass < math.log(self.numeric_mass_threshold):
-            raise ValueError(f"PIT numerical mass {mass:.6g} below threshold {self.numeric_mass_threshold}")
-        return result
+        self.numeric_scorer.last_distribution = None
+        device = self.model.get_input_embeddings().weight.device
+        limit = min(2048, getattr(self.model.config, "max_position_embeddings", 2048) or 2048)
+        def full():
+            return FullForwardBackend(
+                lambda ids: self.model(input_ids=ids, use_cache=False).logits,
+                device, self.scoring_full_batch_size)
+        def fast():
+            return HFCacheBackend(self.model, device, self.scoring_batch_size)
+        def tree():
+            return HFTreeBackend(self.model, device, self.scoring_batch_size)
+        backend = select_backend(self, text, fast, full, limit,
+                                 add_special_tokens=True, tree_factory=tree)
+        try:
+            return self.numeric_scorer.score(
+                self.tokenizer, text, backend, limit, self.logger,
+                'PIT', add_special_tokens=True)
+        finally:
+            self.last_distribution = self.numeric_scorer.last_distribution
 
     def _answer(self, system_prompt, prompt):
-        if self.mode == "distribution":
+        if self.mode != "free":
             text = (f"<|user|>\n{system_prompt.strip()}\n\n{prompt.strip()}\n"
                     f"<|assistant|>\n{self.answer_prefix}")
             result = self._numeric_distribution(text)

@@ -88,6 +88,8 @@ class SurveyRegressionService(BaseSurveyRegressionService):
 
         df = self.datasetCreator.getDataset(survey, vars[0], nMonth)
 
+        print(vars)
+        print(df)
         x = df[vars[0]].to_numpy(dtype=float)
         y = df[vars[1]].to_numpy(dtype=float)
         yt = df['YT'].to_numpy(dtype=float)

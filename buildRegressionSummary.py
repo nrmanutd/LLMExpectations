@@ -61,26 +61,29 @@ modellingResults = [
         ('mlcluster_llama33_70b_async_news_hard_data_-6d', 'LLama 70b (news + hard data, 7d)'),
         ('local_datedgpt_llm_news_harddata_-6d_test', 'DatedGPT 1.5b (news + hard data, 7d)'),
         ('local_datedgpt_llm_harddata_-6d_test', 'DatedGPT 1.5b (hard data only, 7d)'),
-        ('local_datedgpt_llm_news_-6d_test', 'DatedGPT 1.5b (news only, 7d)')
+        ('local_datedgpt_llm_news_-6d_test', 'DatedGPT 1.5b (news only, 7d)'),
+        ('local_pit_llm_news_harddata_-6d', 'PITGPT 4b (news + hard data, 7d)'),
+        ('local_chrono_llm_news_harddata_-6d', 'Chrono 1.5b (news + hard data, 7d)')
 ]
 
 averagingMode = False
 bucketSize = 3
 
 #idx = [6, 31, 30, 21, 26, 28, 32, 33, 34]
-idx = [6, 31, 30, 36, 32, 33, 34, 35]
+#idx = [6, 31, 30, 36, 32, 33, 34, 35]
+idx = [-1]
 
 featuresDescriptionPath = Path('data/LLMSurveys_Configurations_harddata.xlsx')
 
-data_type = 'hard_data'
+#data_type = 'hard_data'
 #data_type = 'custom_data'
-#data_type = 'only_new_data (2)'
+data_type = 'only_new_data (2)'
 #idx = range(len(modellingResults))
 #featuresDescriptionPath = Path('data/LLMSurveys_Configurations.xlsx')
 
 modellingResults = [modellingResults[x] for x in idx]
 
-nonDates =('None dates', {'QWEN 3.6': None, 'QWEN 3.8': None, 'Gemma 3': None, 'LLama 70b': None, 'DatedGPT 1.5b': None})
+nonDates =('None dates', {'QWEN 3.6': None, 'QWEN 3.8': None, 'Gemma 3': None, 'LLama 70b': None, 'DatedGPT 1.5b': None, 'PITGPT 4b': None, 'Chrono 1.5b': None})
 eqCutoffs = ('Equal cutoffs 2025-06-01', {'QWEN 3.6': np.datetime64('2025-06-01'), 'QWEN 3.8': np.datetime64('2025-06-01'), 'Gemma 3': np.datetime64('2025-06-01'), 'LLama 70b': np.datetime64('2025-06-01')})
 diffCutoffs = ('Different cutoffs', {'QWEN 3.6': np.datetime64('2025-06-01'), 'QWEN 3.8': np.datetime64('2025-06-01'), 'Gemma 3': np.datetime64('2024-09-01'), 'LLama 70b': np.datetime64('2024-01-01')})
 #cutoff_dates = [nonDates, eqCutoffs, diffCutoffs]
@@ -99,10 +102,10 @@ variables = ['IE', 'CPI']
 #learnersNames = ['AR(2)', 'ARX(2)', 'Ridge', 'XGBoost']
 #learnersNames = ['Ridge', 'Elastic Net', 'XGBoost']
 #learnersNames = ['AR(2)', 'XGBoost', 'Ridge']
-#learnersNames = ['AR(2)', 'XGBoost', 'XGBoostHS']
+learnersNames = ['AR(2)', 'XGBoost', 'XGBoostHS']
 
 #learnersNames = ['XGBoost', 'XGBoostHS']
-learnersNames = ['ARX(2)', 'XGBoost', 'XGBoostHS']
+#learnersNames = ['ARX(2)', 'XGBoost', 'XGBoostHS']
 
 includeDatesFilter = []
 #excludeDatesFilter = [('До 01.01.2022', '2022-01-01', '2027-02-01'), ('Без начала СВО 23.02.22-01.06.22', '2022-02-23', '2022-06-01'), ('Весь период', '2030-01-01', '2030-01-02'), ('После 01.01.2022', '2000-01-01', '2022-01-01')]
@@ -212,8 +215,8 @@ for i_learner in range(len(learnersNames)):
                                         if not isOOS:
                                             adjRSquared[i, j] = res['adjRSquared']
 
-                                filePrefix = f'{outputFolder}\\{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{learnerName}_db_dgpt({len(modellingResults)})'
+                                filePrefix = f'{outputFolder}\\{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{learnerName}_sn_({len(modellingResults)})'
                                 saveMatricesToExcel(matrices, headers, filePrefix, row_names, col_names, green_max_flags, featuresMatrix)
 
-                                targetFilePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_{'dummy' if isDummy else 'no_dummy'}_db_new_dgpt'
+                                targetFilePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_{'dummy' if isDummy else 'no_dummy'}_sn'
                                 copy_sheet_into_target(f'{filePrefix}.xlsx', f'{outputFolder}\\all_{targetFilePrefix}.xlsx')

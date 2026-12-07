@@ -50,6 +50,6 @@ if __name__ == "__main__":
     parser.add_argument("--year", type=int, choices=CUTOFFS, default=2013)
     args = parser.parse_args()
 
-    years = range(2013, 2025, 5)
+    years = [2014, 2016, 2017, 2019, 2021, 2022]
     for year in years:
         download(args.root, year)

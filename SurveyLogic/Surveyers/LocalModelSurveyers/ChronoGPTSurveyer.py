@@ -2,7 +2,6 @@ from contextlib import contextmanager, ExitStack
 from time import perf_counter
 import gc
 import json
-import math
 import re
 import sys
 import types
@@ -15,6 +14,10 @@ from tokenizers import Tokenizer, decoders, models, pre_tokenizers
 from transformers import PreTrainedTokenizerFast
 
 from SurveyLogic.Surveyers.LocalModelSurveyers.LocalVintageSurveyer import LocalVintageSurveyer
+from SurveyLogic.Surveyers.LocalModelSurveyers.NumericProbabilityScorer import (
+    DEFAULT_ANSWER_PREFIX, FullForwardBackend, 
+    NumericProbabilityScorer, select_backend, tree_layout,
+)
 
 SURVEY_PERCENT = re.compile(
     r"(?:^|\n)\s*(?:[-*]\s+)?"                 # необязательный маркер списка
@@ -106,6 +109,148 @@ def verify_cache(model):
                                        msg="Chrono KV-cache and full-forward logits differ")
 
 
+class ChronoPrefixBackend(FullForwardBackend):
+    """Chrono-specific immutable shared-prefix KV adapter.
+
+    Reuses the author's attention equations from cached_attention above.
+    A suffix batch sees the whole prompt and only its own causal prefix.
+    The original attention is restored on exit, even after an exception.
+    """
+    def __init__(self, model, forward, device, batch_size):
+        super().__init__(forward, device, batch_size)
+        self.model = model
+        self.name = "chrono_prefix_cache"
+        self.resources = None
+
+    def __enter__(self):
+        self.resources = ExitStack()
+        try:
+            for block in self.model.blocks:
+                layer = block.attn
+                if layer is None:
+                    continue
+                original = layer.forward
+                had_instance_forward = "forward" in layer.__dict__
+                layer.forward = self._attention(layer)
+                if had_instance_forward:
+                    self.resources.callback(setattr, layer, "forward", original)
+                else:
+                    self.resources.callback(delattr, layer, "forward")
+        except BaseException:
+            self.resources.close()
+            raise
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            self.resources.close()
+        finally:
+            super().__exit__(*exc)
+
+    @staticmethod
+    def _attention(layer):
+        prefix_k = prefix_v = None
+        prefix_len = 0
+
+        def forward(x, ve):
+            nonlocal prefix_k, prefix_v, prefix_len
+            batch, length, width = x.shape
+            offset = prefix_len
+            shape = (batch, length, layer.num_heads, layer.head_dim)
+            q = layer.c_q(x).view(shape)
+            k = layer.c_k(x).view(shape)
+            v = layer.lambdas[0] * layer.c_v(x).view(shape)
+            if ve is not None:
+                v = v + layer.lambdas[1] * ve.view(shape)
+            q = rotate_at(layer.rotary, F.rms_norm(q, (layer.head_dim,)), offset)
+            k = rotate_at(layer.rotary, F.rms_norm(k, (layer.head_dim,)), offset)
+            q, k, v = q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
+            if prefix_k is None:
+                if batch != 1:
+                    raise ValueError("Chrono prefill must have batch size one")
+                prefix_k, prefix_v, prefix_len = k, v, length
+                y = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+            else:
+                keys = torch.cat((prefix_k.expand(batch, -1, -1, -1), k), dim=2)
+                vals = torch.cat((prefix_v.expand(batch, -1, -1, -1), v), dim=2)
+                mask = None
+                if length > 1:
+                    mask = (torch.arange(prefix_len + length, device=x.device)[None, :]
+                            <= prefix_len + torch.arange(length, device=x.device)[:, None])
+                y = F.scaled_dot_product_attention(q, keys, vals, attn_mask=mask,
+                                                   is_causal=False)
+            return layer.c_proj(y.transpose(1, 2).contiguous().view(batch, length, width))
+        return forward
+
+    def suffix_logits(self, rows):
+        ids = torch.tensor(rows, device=self.device, dtype=torch.long)
+        self.forward_passes += 1
+        return self.forward(ids).clone()
+
+
+class ChronoTreeBackend(ChronoPrefixBackend):
+    """Packed continuation tree using Chrono's native attention equations."""
+    def __init__(self, model, forward, device, batch_size):
+        super().__init__(model, forward, device, batch_size)
+        self.name = "chrono_packed_trie"
+        self.positions = None
+        self.tree_mask = None
+
+    def _attention(self, layer):
+        prefix_k = prefix_v = None
+        prefix_len = 0
+
+        def forward(x, ve):
+            nonlocal prefix_k, prefix_v, prefix_len
+            batch, length, width = x.shape
+            if batch != 1:
+                raise ValueError("Packed tree expects batch size one")
+            shape = (batch, length, layer.num_heads, layer.head_dim)
+            q = layer.c_q(x).view(shape)
+            k = layer.c_k(x).view(shape)
+            v = layer.lambdas[0] * layer.c_v(x).view(shape)
+            if ve is not None:
+                v = v + layer.lambdas[1] * ve.view(shape)
+            q = F.rms_norm(q, (layer.head_dim,))
+            k = F.rms_norm(k, (layer.head_dim,))
+            if prefix_k is None:
+                q = rotate_at(layer.rotary, q, 0)
+                k = rotate_at(layer.rotary, k, 0)
+            else:
+                if self.positions is None or self.tree_mask is None:
+                    raise RuntimeError("Missing packed tree layout")
+                pos = self.positions[0]
+                cos = layer.rotary.cos.index_select(0, pos)[None, :, None, :]
+                sin = layer.rotary.sin.index_select(0, pos)[None, :, None, :]
+                def rotate(t):
+                    a,b = t.float().chunk(2,dim=-1)
+                    return torch.cat((a*cos+b*sin,b*cos-a*sin),dim=-1).type_as(t)
+                q,k = rotate(q),rotate(k)
+            q,k,v = q.transpose(1,2),k.transpose(1,2),v.transpose(1,2)
+            if prefix_k is None:
+                prefix_k,prefix_v,prefix_len = k,v,length
+                y = F.scaled_dot_product_attention(q,k,v,is_causal=True)
+            else:
+                keys = torch.cat((prefix_k,k),dim=2)
+                vals = torch.cat((prefix_v,v),dim=2)
+                y = F.scaled_dot_product_attention(q,keys,vals,
+                    attn_mask=self.tree_mask,is_causal=False)
+            return layer.c_proj(y.transpose(1,2).contiguous().view(batch,length,width))
+        return forward
+
+    def tree_logits(self, prefixes):
+        nodes,index,ids,self.positions,self.tree_mask = tree_layout(
+            prefixes,len(self.prompt_ids),self.device)
+        self.forward_passes += 1
+        try:
+            logits = self.forward(ids)
+            if logits.shape[:2] != (1,len(nodes)):
+                raise RuntimeError("Unexpected Chrono packed logits shape")
+            return index,logits[0]
+        finally:
+            self.positions = self.tree_mask = None
+
+
 class ChronoGPTSurveyer(LocalVintageSurveyer):
     context = 1792
 
@@ -113,7 +258,8 @@ class ChronoGPTSurveyer(LocalVintageSurveyer):
                  temperature=0.0, seed=None, trace_full=False, *,
                  mode="distribution", numeric_min=-10, numeric_max=100,
                  statistic="mean", numeric_mass_threshold=0.0,
-                 answer_prefix="My estimate of annual inflation in percent is", debug=True):
+                 answer_prefix=DEFAULT_ANSWER_PREFIX, debug=True,
+                 scoring_batch_size=4, scoring_backend="auto", scoring_full_batch_size=1):
         super().__init__((date(y, 12, 31) for y in range(1999, 2025)), logger)
         if not 1 <= max_new_tokens < self.context:
             raise ValueError("Invalid generation budget")
@@ -141,24 +287,34 @@ class ChronoGPTSurveyer(LocalVintageSurveyer):
             raise ValueError(f"Invalid GPT-2 vocabulary or merges in {folder}")
         self.model = None
         self.debug = debug
-        if mode not in {"distribution", "free"}:
-            raise ValueError("mode must be distribution or free")
-        if statistic not in {"mean", "median", "mode"}:
-            raise ValueError("statistic must be mean, median or mode")
-        if not isinstance(numeric_min, int) or not isinstance(numeric_max, int) or numeric_min > numeric_max:
-            raise ValueError("Invalid integer candidate range")
-        if not 0 <= numeric_mass_threshold <= 1:
-            raise ValueError("numeric_mass_threshold must be in [0, 1]")
+        if mode not in {"distribution", "distribution_multi_token", "free"}:
+            raise ValueError("mode must be distribution, distribution_multi_token or free")
+        if not isinstance(scoring_batch_size, int) or scoring_batch_size < 1:
+            raise ValueError("scoring_batch_size must be a positive integer")
+        if scoring_backend not in {"auto", "trie", "cache", "full"}:
+            raise ValueError("scoring_backend must be auto, trie, cache or full")
         self.mode = mode
+        self.scoring_batch_size = scoring_batch_size
+        if not isinstance(scoring_full_batch_size, int) or scoring_full_batch_size < 1:
+            raise ValueError("scoring_full_batch_size must be a positive integer")
+        self.scoring_full_batch_size = scoring_full_batch_size
+        self.scoring_backend = scoring_backend
         self.numeric_min = numeric_min
         self.numeric_max = numeric_max
         self.statistic = statistic
         self.numeric_mass_threshold = numeric_mass_threshold
         self.answer_prefix = answer_prefix
         self.last_distribution = None
-        self._numeric_token_cache = None
+        self.numeric_scorer = NumericProbabilityScorer(
+            numeric_min, numeric_max, statistic, numeric_mass_threshold, debug)
+        self._scoring_cache_ok = None
+        self._scoring_tree_ok = None
 
     def _load(self, cutoff):
+        self._scoring_cache_ok = None
+        self._scoring_tree_ok = None
+        self.last_distribution = None
+        self.numeric_scorer.last_distribution = None
         folder = self.root / str(cutoff.year)
         if not (folder / "revision.txt").is_file():
             raise FileNotFoundError(f"Run download_chrono.py --years {cutoff.year} first")
@@ -196,137 +352,52 @@ class ChronoGPTSurveyer(LocalVintageSurveyer):
         return f"manelalab/chrono-gpt-instruct-v1-{cutoff.year}1231", (folder / "revision.txt").read_text().strip()
 
     def _unload(self):
+        self._scoring_cache_ok = None
+        self._scoring_tree_ok = None
+        self.numeric_scorer.last_distribution = None
         self.model = None
         self.last_distribution = None
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
 
-    def _numeric_tokens(self):
-        """Map single-token integer spellings to values (including whitespace variants).
-
-        Scan once per tokenizer so alternate token spellings are not lost.
-        A token is counted only once. Multi-token numbers are not scored.
-        """
-        if self._numeric_token_cache is not None:
-            return self._numeric_token_cache
-        special = set(self.tokenizer.all_special_ids)
-        candidates = {}
-        for token_id in sorted(set(self.tokenizer.get_vocab().values())):
-            if token_id in special:
-                continue
-            piece = self.tokenizer.decode([token_id], skip_special_tokens=False,
-                                          clean_up_tokenization_spaces=False)
-            # Accept only an entire signed integer, optionally with a percent sign.
-            match = re.fullmatch(r"[ \t]*([+-]?[0-9]+)[ \t]*%?[ \t]*", piece)
-            if match is None:
-                continue
-            value = int(match[1])
-            if self.numeric_min <= value <= self.numeric_max:
-                candidates[token_id] = value
-        self._numeric_token_cache = candidates
-        return candidates
+    def _forward_logits(self, ids):
+        with torch.autocast(device_type=self.device.type, enabled=False):
+            return self.model(ids)
 
     @torch.inference_mode()
     def _numeric_distribution(self, text):
-        tokens = self.tokenizer.encode(text, add_special_tokens=False)
-        if not tokens:
-            raise ValueError("Empty ChronoGPT prompt")
-        inputs = torch.tensor([tokens], device=self.model.embed.weight.device, dtype=torch.long)
-        limit = self.context
-        if inputs.shape[1] + 1 > limit:
-            raise ValueError(f"{inputs.shape[1]} prompt + 1 reserved > {limit}")
         self.last_distribution = None
-        # Exactly one forward pass. Normalize over the real tokenizer vocabulary,
-        # not padded output rows. Do not apply temperature/top-p to these logits.
-        started = perf_counter()
-        with torch.autocast(device_type=self.device.type, enabled=False):
-            logits = self.model(inputs)[0, -1].float()
-        vocab_ids = sorted(set(self.tokenizer.get_vocab().values()))
-        if not vocab_ids or vocab_ids[-1] >= logits.numel():
-            raise ValueError("ChronoGPT tokenizer and model vocabulary sizes are incompatible")
-        valid_ids = torch.tensor(vocab_ids, device=logits.device, dtype=torch.long)
-        valid_logits = logits.index_select(0, valid_ids)
-        if not torch.isfinite(valid_logits).all().item():
-            raise ArithmeticError(f"Non-finite ChronoGPT logits on {self.device}")
-        log_z = torch.logsumexp(valid_logits, dim=0)
-
-        # Verify the actual decoded continuation in context: standalone decoding
-        # can hide leading spaces or other tokenizer-specific behavior.
-        context_ids = inputs[0].tolist()
-        decoded_context = self.tokenizer.decode(context_ids, skip_special_tokens=False,
-                                                clean_up_tokenization_spaces=False)
-        candidates = {}
-        for token_id, value in self._numeric_tokens().items():
-            decoded = self.tokenizer.decode(context_ids + [token_id], skip_special_tokens=False,
-                                            clean_up_tokenization_spaces=False)
-            if not decoded.startswith(decoded_context):
-                continue
-            suffix = decoded[len(decoded_context):]
-            match = re.fullmatch(r"[ \t]*([+-]?[0-9]+)[ \t]*%?[ \t]*", suffix)
-            if match is not None and int(match[1]) == value:
-                candidates[token_id] = value
-        if not candidates:
-            raise ValueError("No valid single-token numerical candidates")
-        token_ids = list(candidates)
-        candidate_logits = logits.index_select(0, torch.tensor(token_ids, device=logits.device))
-        log_mass = (torch.logsumexp(candidate_logits, dim=0) - log_z).item()
-        mass = math.exp(log_mass)
-        weights = torch.softmax(candidate_logits, dim=0).tolist()
-        distribution = {}
-        for token_id, weight in zip(token_ids, weights):
-            value = candidates[token_id]
-            distribution[value] = distribution.get(value, 0.0) + weight
-        distribution = dict(sorted(distribution.items()))
-        mean = sum(x * p for x, p in distribution.items())
-        cumulative = 0.0
-        median = next(reversed(distribution))
-        for x, p in distribution.items():
-            cumulative += p
-            if cumulative >= 0.5:
-                median = x
-                break
-        mode = max(distribution, key=distribution.get)
-        std = math.sqrt(sum(p * (x - mean) ** 2 for x, p in distribution.items()))
-        result = dict(mean=mean, median=median, mode=mode, std=std,
-                      numeric_mass=mass, log_numeric_mass=log_mass,
-                      distribution=distribution, prompt_tokens=inputs.shape[1],
-                      missing_values=[x for x in range(self.numeric_min, self.numeric_max + 1)
-                                      if x not in distribution])
-        self.last_distribution = result
-        self.logger.logDebug(
-            f"ChronoGPT numeric: mean={mean:.4f}, median={median}, mode={mode}, "
-            f"std={std:.4f}, mass={mass:.6g}, log_mass={log_mass:.4f}, "
-            f"coverage={len(distribution)}/{self.numeric_max-self.numeric_min+1}, "
-            f"prompt_tokens={inputs.shape[1]}, seconds={perf_counter()-started:.3f}")
-        if self.debug:
-            self.logger.logDebug(f"ChronoGPT missing candidates: {result['missing_values']}")
-            self.logger.logDebug("ChronoGPT top numerical answers: " + repr(
-                sorted(distribution.items(), key=lambda item: item[1], reverse=True)[:10]))
-            self.logger.logDebug("ChronoGPT numerical distribution: " + repr(distribution))
-        if self.numeric_mass_threshold > 0 and log_mass < math.log(self.numeric_mass_threshold):
-            raise ValueError(f"ChronoGPT numerical mass {mass:.6g} below threshold {self.numeric_mass_threshold}")
-        return result
+        self.numeric_scorer.last_distribution = None
+        device = self.model.embed.weight.device
+        def full():
+            return FullForwardBackend(self._forward_logits, device, self.scoring_full_batch_size)
+        def fast():
+            return ChronoPrefixBackend(self.model, self._forward_logits,
+                                       device, self.scoring_batch_size)
+        def tree():
+            return ChronoTreeBackend(self.model, self._forward_logits,
+                                     device, self.scoring_batch_size)
+        backend = (select_backend(self, text, fast, full, self.context, tree_factory=tree)
+                   if self.use_cache else full())
+        try:
+            return self.numeric_scorer.score(
+                self.tokenizer, text, backend, self.context, self.logger, "ChronoGPT")
+        finally:
+            self.last_distribution = self.numeric_scorer.last_distribution
 
     def _format_prompt(self, system_prompt, prompt):
-        context, marker, question = prompt.rpartition("Your task:")
-        if not marker:
-            # Support the same plain-question inputs as PIT's demo.
-            context, question = "", prompt
-        question = question.strip().removesuffix("Answer:").rstrip()
-        if not question:
-            raise ValueError("Empty survey question")
-        body = "\n\n".join(part for part in (context.strip(), question) if part)
+        # Preserve the exact same user body as PIT and DatedGPT.
         return (f"\n\n### Instruction:\n{system_prompt.strip()}"
-                f"\n\n### Input:\n{body}"
+                f"\n\n### Input:\n{prompt.strip()}"
                 f"\n\n### Response:\n{self.answer_prefix}")
 
     def _answer(self, system_prompt, prompt):
         text = self._format_prompt(system_prompt, prompt)
-        if self.mode == "distribution":
+        if self.mode != "free":
             self.last_distribution = None
             result = self._numeric_distribution(text)
-            return f"{round(result[self.statistic], 4)}%"
+            return str(round(result[self.statistic], 4))
         return self._generate_free(text)
 
     @torch.inference_mode()

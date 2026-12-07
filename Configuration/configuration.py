@@ -11,6 +11,11 @@ mlclusterUrl = 'https://litellm.mlcluster.ru'
 aitunnel_key = Path(f'{path}/aitunnel_key.txt').read_text(encoding="utf-8")
 aitunnelUrl = 'https://api.aitunnel.ru/v1/'
 
+llmPath = 'LLMModels'
+datedGptPath = Path(f'{llmPath}\\datedgpt')
+chronoPath = Path(f'{llmPath}\\chrono')
+pitPath = Path(f'E:\\Work\\LLMExpectations\\LLMModels\\pit')
+
 rlmsToInflationRegionsPath = Path(f'data/rlmsToInflationRegionsMapping.txt')
 rlmsToInflationProductsPath = Path(f'data/rlmsToInflationProductsMapping.txt')
 rlmsToAverageSalaryRegionsPath = Path(f'data/rlmsToAverageSalaryRegionsMapping.txt')

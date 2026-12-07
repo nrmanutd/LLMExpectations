@@ -25,15 +25,14 @@ class SurveyerFactory(ABC):
     def createAsyncAITunnelSurveyer(self, model: str, maxAttempts=100) -> AsyncSurveyer:
         return AsyncSurveyer(modelToUse=model, key=aitunnel_key, logger=self.logger, baseUrl=configuration.aitunnelUrl, maxAttempts=maxAttempts)
 
-    def createDatedGPTSurveyer(self, modelDir: str):
-        return DatedGPTSurveyer(modelDir, self.logger)
+    def createDatedGPTSurveyer(self):
+        return DatedGPTSurveyer(configuration.datedGptPath, self.logger, scoring_backend='trie', debug=False)
 
-    def createChronoGPTSurveyer(self, modelDir: str):
-        return ChronoGPTSurveyer(modelDir, self.logger, temperature=0.3, trace_full=True, max_new_tokens=24)
-        #return ChronoGPTSurveyer2(modelDir, self.logger, max_new_tokens=8, temperature=0.7)
+    def createChronoGPTSurveyer(self):
+        return ChronoGPTSurveyer(configuration.chronoPath, self.logger, temperature=0.3, trace_full=True, max_new_tokens=24, scoring_backend='trie', debug=False)
 
-    def createPITSurveyer(self, modelDir: str):
-        return PITSurveyer(modelDir, self.logger)
+    def createPITSurveyer(self):
+        return PITSurveyer(configuration.pitPath, self.logger, scoring_backend='trie', debug=False)
 
     def createStubSurveyer(self) -> BaseSurveyer:
         return StubSurveyer()
