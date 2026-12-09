@@ -15,7 +15,7 @@ from SurveyLogic.Surveyers.LocalModelSurveyers.NumericProbabilityScorer import (
 )
 
 CUTOFFS = {}
-for year in range(2013, 2025):
+for year in [2013, 2015, 2018, 2020, 2023, 2024]:
     month = 11 if year == 2015 else 12
     CUTOFFS[year] = date(year, month, calendar.monthrange(year, month)[1])
 
@@ -37,8 +37,13 @@ class PITSurveyer(LocalVintageSurveyer):
                  numeric_min=-10, numeric_max=100, statistic="mean",
                  numeric_mass_threshold=0.0,
                  answer_prefix=DEFAULT_ANSWER_PREFIX, scoring_batch_size=2,
-                 scoring_backend="auto", scoring_full_batch_size=1):
+                 scoring_backend="auto", scoring_full_batch_size=1,
+                 save_embedding=False, save_numeric_distribution=False):
         super().__init__(CUTOFFS.values(), logger)
+        self.save_embedding = bool(save_embedding)
+        self.save_numeric_distribution = bool(save_numeric_distribution)
+        if mode == "free" and (self.save_embedding or self.save_numeric_distribution):
+            raise ValueError("Saving embeddings/distributions requires distribution mode")
         if not 1 <= max_new_tokens < 2048:
             raise ValueError("max_new_tokens must be 1..2047")
         self.root = Path(modelDir)
@@ -186,7 +191,8 @@ class PITSurveyer(LocalVintageSurveyer):
         try:
             return self.numeric_scorer.score(
                 self.tokenizer, text, backend, limit, self.logger,
-                'PIT', add_special_tokens=True)
+                'PIT', add_special_tokens=True,
+                embedding_model=self.model if self.save_embedding else None)
         finally:
             self.last_distribution = self.numeric_scorer.last_distribution
 

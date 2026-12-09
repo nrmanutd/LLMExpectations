@@ -57,13 +57,16 @@ modellingResults = [
         ('mlcluster_llama33_70b_async_news_hard_data_-6d', 'LLama 70b (news + hard data, 7d)'),
         ('local_datedgpt_llm_news_harddata_-6d_test', 'DatedGPT 1.5b (news + hard data, 7d)'),
         ('local_datedgpt_llm_harddata_-6d_test', 'DatedGPT 1.5b (hard data only, 7d)'),
-        ('local_pit_llm_news_harddata_-6d', 'PITGPT 4b (news + hard data, 7d)'),
+        ('local_datedGPT_llm_news_harddata_-6d', 'DatedGPT 1.5b (news + hard data, 7d)'),
         ('local_chrono_llm_news_harddata_-6d', 'Chrono 1.5b (news + hard data, 7d)'),
-        ('local_datedGPT_llm_news_harddata_-6d', 'DatedGPT 1.5b (news + hard data, 7d)')
+        ('local_pit_llm_news_harddata_-6d', 'PITGPT 4b (news + hard data, 7d)'),
+        ('local_datedgpt_llm_emb_news_harddata_-6d', 'DatedGPT 1.5b (news + hard data emb, 7d)'),
+        ('local_chrono_llm_emb_news_harddata_-6d', 'Chrono 1.5b (news + hard data emb, 7d)'),
+        ('local_pit_llm_emb_news_harddata_-6d', 'PIT 4b (news + hard data emb, 7d)')
 ]
 
 #idx = [6, 31, 30, 21, 26, 28]
-idx = [37, 38, 39]
+idx = [40, 41, 42]
 postfix = 'pit_chrono_dgpt_news_data'
 modellingResults = [modellingResults[x] for x in idx]
 cutoffDate = '2014.01.01'

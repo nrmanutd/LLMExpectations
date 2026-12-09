@@ -26,13 +26,23 @@ class SurveyerFactory(ABC):
         return AsyncSurveyer(modelToUse=model, key=aitunnel_key, logger=self.logger, baseUrl=configuration.aitunnelUrl, maxAttempts=maxAttempts)
 
     def createDatedGPTSurveyer(self):
-        return DatedGPTSurveyer(configuration.datedGptPath, self.logger, scoring_backend='trie', debug=False)
+        return DatedGPTSurveyer(configuration.datedGptPath, self.logger, scoring_backend='trie', debug=False, save_embedding=True, save_numeric_distribution=True)
 
     def createChronoGPTSurveyer(self):
-        return ChronoGPTSurveyer(configuration.chronoPath, self.logger, temperature=0.3, trace_full=True, max_new_tokens=24, scoring_backend='trie', debug=False)
+        return ChronoGPTSurveyer(configuration.chronoPath, self.logger, temperature=0.3, trace_full=True, max_new_tokens=24, scoring_backend='trie', debug=False, save_embedding=True, save_numeric_distribution=True)
 
     def createPITSurveyer(self):
-        return PITSurveyer(configuration.pitPath, self.logger, scoring_backend='trie', debug=False)
+        return PITSurveyer(configuration.pitPath, self.logger, scoring_backend='trie', debug=False, save_embedding=True, save_numeric_distribution=True)
+
+    def createLocalLLMSurveyer(self, model: str):
+        if model == 'datedgpt':
+            return self.createDatedGPTSurveyer()
+        elif model == 'chrono':
+            return self.createChronoGPTSurveyer()
+        elif model == 'pit':
+            return self.createPITSurveyer()
+        else:
+            raise ValueError(f'Incorrect model name: {model}')
 
     def createStubSurveyer(self) -> BaseSurveyer:
         return StubSurveyer()

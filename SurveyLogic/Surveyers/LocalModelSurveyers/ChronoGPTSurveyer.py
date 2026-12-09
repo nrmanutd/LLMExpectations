@@ -259,8 +259,13 @@ class ChronoGPTSurveyer(LocalVintageSurveyer):
                  mode="distribution", numeric_min=-10, numeric_max=100,
                  statistic="mean", numeric_mass_threshold=0.0,
                  answer_prefix=DEFAULT_ANSWER_PREFIX, debug=True,
-                 scoring_batch_size=4, scoring_backend="auto", scoring_full_batch_size=1):
+                 scoring_batch_size=4, scoring_backend="auto", scoring_full_batch_size=1,
+                 save_embedding=False, save_numeric_distribution=False):
         super().__init__((date(y, 12, 31) for y in range(1999, 2025)), logger)
+        self.save_embedding = bool(save_embedding)
+        self.save_numeric_distribution = bool(save_numeric_distribution)
+        if mode == "free" and (self.save_embedding or self.save_numeric_distribution):
+            raise ValueError("Saving embeddings/distributions requires distribution mode")
         if not 1 <= max_new_tokens < self.context:
             raise ValueError("Invalid generation budget")
         self.device = torch.device(device)
@@ -382,7 +387,8 @@ class ChronoGPTSurveyer(LocalVintageSurveyer):
                    if self.use_cache else full())
         try:
             return self.numeric_scorer.score(
-                self.tokenizer, text, backend, self.context, self.logger, "ChronoGPT")
+                self.tokenizer, text, backend, self.context, self.logger, "ChronoGPT",
+                embedding_model=self.model if self.save_embedding else None)
         finally:
             self.last_distribution = self.numeric_scorer.last_distribution
 

@@ -24,4 +24,9 @@ class InflationSurveyRespond:
     hasCredit: Optional[bool] = None
     hasSavings: Optional[bool] = None
 
-
+    # Optional local-model artifacts; decimal point, semicolon separator.
+    embedding: Optional[str] = None
+    numeric_distribution: Optional[str] = None
+    numeric_distribution_min: Optional[int] = None
+    numeric_distribution_max: Optional[int] = None
+    llm_cutoff: Optional[str] = None

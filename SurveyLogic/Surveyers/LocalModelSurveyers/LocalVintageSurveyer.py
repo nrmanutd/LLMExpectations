@@ -42,6 +42,9 @@ class LocalVintageSurveyer(BaseSurveyer):
                 self._active_cutoff = cutoff
                 self.logger.logDebug(f"Loaded {self._model_id} @ {self._revision}")
 
+            # Prevent reuse of a previous respondent's diagnostic output.
+            if hasattr(self, "last_distribution"):
+                self.last_distribution = None
             answer = self._answer(system_prompt, prompt)
             self.logger.logDebug(
                 f"surveyer={type(self).__name__}, cutoff={cutoff}, raw_answer={answer!r}"
@@ -55,6 +58,27 @@ class LocalVintageSurveyer(BaseSurveyer):
             result = InflationSurveyRespond(respondent_id=respondent_id)
             result.expected_inflation_12m_pct_cat = answer
             result.target_date = survey_date.strftime('%d.%m.%Y')
+
+            save_embedding = getattr(self, "save_embedding", False)
+            save_distribution = getattr(self, "save_numeric_distribution", False)
+            if save_embedding or save_distribution:
+                data = getattr(self, "last_distribution", None)
+                if data is None:
+                    raise RuntimeError("Missing numeric scoring diagnostics")
+                result.llm_cutoff = cutoff.isoformat()
+                if save_embedding:
+                    vector = data.get("embedding")
+                    if not vector:
+                        raise RuntimeError("Missing prompt embedding")
+                    result.embedding = ";".join(format(x, ".9g") for x in vector)
+                if save_distribution:
+                    probs = data["distribution"]
+                    keys = sorted(probs)
+                    if keys != list(range(self.numeric_min, self.numeric_max + 1)):
+                        raise RuntimeError("Incomplete numeric distribution")
+                    result.numeric_distribution = ";".join(format(probs[x], ".17g") for x in keys)
+                    result.numeric_distribution_min = keys[0]
+                    result.numeric_distribution_max = keys[-1]
 
             return result
 
