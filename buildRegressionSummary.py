@@ -26,7 +26,7 @@ bucketSize = 3
 
 #idx = [6, 31, 30, 21, 26, 28, 32, 33, 34]
 #idx = [6, 31, 30, 36, 32, 33, 34, 35]
-idx = [-x + len(modellingResults) - 2 for x in range(6)]
+idx = [-x + len(modellingResults) - 1 for x in range(6)]
 
 
 #data_type = 'hard_data'
