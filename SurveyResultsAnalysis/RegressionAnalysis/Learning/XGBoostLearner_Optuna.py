@@ -6,6 +6,7 @@ from sklearn.compose import TransformedTargetRegressor
 from sklearn.model_selection import TimeSeriesSplit
 from sklearn.preprocessing import StandardScaler
 from xgboost import XGBRegressor
+import logging
 
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.BaseLearner import BaseLearner
 
@@ -23,6 +24,7 @@ class XGBoostHyperparametersLearner(BaseLearner):
         self.last_best_params_ = None
         self.last_cv_rmse_ = None
         optuna.logging.set_verbosity(optuna.logging.CRITICAL)
+        logging.getLogger("optuna").disabled = True
 
     def test(self, model, x_test):
         x_test = np.asarray(x_test, dtype=np.float32).copy()
