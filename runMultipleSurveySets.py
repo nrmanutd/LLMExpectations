@@ -23,7 +23,8 @@ surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDa
 #surveyDates = getDatesRowWithMonthlyStep('2020.12.01', '2021.01.01')
 #surveyDates = getDatesRowWithWeeklyStep('2022.03.12', '2022.05.07')
 
-models = ['datedgpt', 'chrono', 'pit']
+#models = ['datedgpt', 'chrono', 'pit']
+models = ['pit']
 
 #experimentNamesTemplate = ['news_harddata', 'news_only', 'harddata_only']
 experimentNamesTemplate = ['harddata_only']

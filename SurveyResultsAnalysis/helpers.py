@@ -117,6 +117,8 @@ def load_pdtable_only_12m_expectations_from_localLLM(folder: Path, cutoffDate: s
         rows.append({
             'date': datetime.strptime(respond.target_date, "%d.%m.%Y"),
             'expected_12m': expectedInflation,
+            'distibution': [float(x) for x in respond.numeric_distribution.split(";")],
+            'embeddings': [float(x) for x in respond.embedding.split(";")]
         })
 
     cutoff = datetime.strptime(cutoffDate, "%Y.%m.%d")
@@ -449,48 +451,65 @@ def cbr_median(values):
 
     return float(median)
 
+def _to_vec(x):
+    """list/tuple/np.ndarray -> np.ndarray[float]; None/NaN -> None."""
+    if x is None:
+        return None
+    if isinstance(x, float) and np.isnan(x):
+        return None
+    return np.asarray(x, dtype=np.float64)
+
+
+def _vec_mean(series):
+    """Поэлементное среднее по колонке векторов (np.ndarray)."""
+    arrs = [a for a in series if a is not None]
+    if not arrs:
+        return None
+    return np.mean(np.stack(arrs, axis=0), axis=0)
+
+
 def aggregate_survey(surveys):
     """
-    Агрегирует данные по датам
+    Агрегирует данные по датам.
+
+    Ожидает DataFrame из load_pdtable_only_12m_expectations_from_localLLM,
+    т.е. колонки:
+        - 'date': datetime
+        - 'expected_12m': float
+        - 'distibution': list[float]
+        - 'embeddings': list[float]
 
     Returns:
         DataFrame с индексом из дат и колонками:
-        - 'obs_mean', 'obs_median', 'obs_q25', 'obs_q75', 'obs_std', 'obs_count'
         - 'exp_mean', 'exp_median', 'exp_q25', 'exp_q75', 'exp_std', 'exp_count'
+        - 'embedding_mean'            (np.ndarray, поэлементное среднее)
+        - 'numeric_distribution_mean' (np.ndarray, поэлементное среднее)
     """
+    surveys = surveys.copy()
     surveys['date'] = pd.to_datetime(surveys['date'])
 
-    # Определяем функции агрегации
+    # Гарантируем np.ndarray (на случай, если пришли list/tuple)
+    surveys['embeddings'] = surveys['embeddings'].apply(_to_vec)
+    surveys['distibution'] = surveys['distibution'].apply(_to_vec)
+
     agg_funcs = {
-        #'observable_12m': ['mean', 'median', lambda x: x.quantile(0.25), lambda x: x.quantile(0.75), 'std', 'count'],
-        #'expected_12m': ['mean', 'median', lambda x: x.quantile(0.25), lambda x: x.quantile(0.75), 'std', 'count']
-        'expected_12m': ['mean', cbr_median, lambda x: x.quantile(0.25), lambda x: x.quantile(0.75), 'std', 'count']
+        'expected_12m': ['mean', cbr_median,
+                         lambda x: x.quantile(0.25),
+                         lambda x: x.quantile(0.75),
+                         'std', 'count'],
+        'embeddings': [_vec_mean],
+        'distibution': [_vec_mean],
     }
 
     quarterly_agg_df = surveys.groupby('date').agg(agg_funcs)
 
-    # Переименовываем колонки
     quarterly_agg_df.columns = [
-        #'obs_mean', 'obs_median', 'obs_q25', 'obs_q75', 'obs_std', 'obs_count',
-        'exp_mean', 'exp_median', 'exp_q25', 'exp_q75', 'exp_std', 'exp_count'
+        'exp_mean', 'exp_median', 'exp_q25', 'exp_q75', 'exp_std', 'exp_count',
+        'embedding_mean',
+        'numeric_distribution_mean',
     ]
 
-    #print(quarterly_agg_df.head())
-
     return quarterly_agg_df
-
-def aggregate_survey1(surveys):
-    quarterly_agg_df = surveys.groupby('date').agg({
-        'observable_12m': ['mean', 'std', 'count'],
-        'expected_12m': ['mean', 'std', 'count']
-    }).reset_index()
-
-    # Переименовываем колонки
-    quarterly_agg_df.columns = ['date', 'obs_mean', 'obs_std', 'obs_count',
-                                'exp_mean', 'exp_std', 'exp_count']
-
-    return quarterly_agg_df
-
 
 def aggregate_to_percentages(df, date_col='date', response_col='response', categories=None):
     """

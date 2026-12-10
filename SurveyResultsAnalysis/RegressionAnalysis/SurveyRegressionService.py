@@ -8,16 +8,17 @@ from SurveyResultsAnalysis.RegressionAnalysis.Learning.BaseDatasetCreator import
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.BaseLearner import BaseLearner
 
 class SurveyRegressionService(BaseSurveyRegressionService):
-    def __init__(self, datasetCreator: BaseDatasetCreator, learner: BaseLearner, filteringDates: set[np.datetime64]|None = None):
+    def __init__(self, datasetCreator: BaseDatasetCreator, learner: BaseLearner, baseLearner: BaseLearner, filteringDates: set[np.datetime64]|None = None):
         self.learner = learner
+        self.baseLearner = baseLearner
         self.datasetCreator = datasetCreator
 
         self.filteringDates = set[np.datetime64]() if filteringDates is None else filteringDates
 
-    def fitWithConfig(self, survey, v, isOOS:bool, isExpandingOOS:bool, nMonth: int=1, cutoff_date: np.datetime64|None = None, train_share:float=0.8):
+    def fitWithConfig(self, survey, v, isOOS:bool, isExpandingOOS:bool, nMonth: int=1, cutoff_date: np.datetime64|None = None, train_share:float=0.8, useBaseLearner: bool = False):
         if isOOS:
             if isExpandingOOS:
-                y, r, m, dates = self.fit_oos(survey, v, nMonth=nMonth,
+                y, r, m, dates = self.fit_oos(survey, v, useBaseLearner=useBaseLearner, nMonth=nMonth,
                                                                  cutoff_date=cutoff_date)
             else:
                 y, r, m, dates = self.fit_oos_fixedsplit(survey, v, nMonth=nMonth, train_share=train_share)
@@ -28,7 +29,7 @@ class SurveyRegressionService(BaseSurveyRegressionService):
 
     def fitBaseVariablesWithConfig(self, survey, v, isOOS: bool, isExpandingOOS: bool, nMonth: int = 1,
                                    cutoff_date: np.datetime64 | None = None, train_share: float = 0.8):
-        return self.fitWithConfig(survey, v, isOOS, isExpandingOOS, nMonth, cutoff_date, train_share)
+        return self.fitWithConfig(survey, v, isOOS, isExpandingOOS, nMonth, cutoff_date, train_share, useBaseLearner=True)
 
     def fit(self, survey, vars, nMonth=1):
         df = self.datasetCreator.getDataset(survey, vars[0], nMonth)
@@ -62,7 +63,7 @@ class SurveyRegressionService(BaseSurveyRegressionService):
 
         return ay, ap, model, dates_list
 
-    def fit_oos(self, survey, vars, cutoff_date: np.datetime64|None, nMonth=1):
+    def fit_oos(self, survey, vars, useBaseLearner: bool, cutoff_date: np.datetime64|None, nMonth=1):
         """
         Построение регрессии с расширяющимся окном (expanding window)
         для прогнозирования следующей точки.
@@ -86,6 +87,7 @@ class SurveyRegressionService(BaseSurveyRegressionService):
             Даты прогнозируемых точек.
         """
 
+        learner = self.baseLearner if useBaseLearner else self.learner
         df = self.datasetCreator.getDataset(survey, vars[0], nMonth)
 
         print(vars)
@@ -131,8 +133,8 @@ class SurveyRegressionService(BaseSurveyRegressionService):
             x_test = x[i:i + 1]
             y_test = y[i]
 
-            model = self.learner.train(x_train, y_train)
-            pred = self.learner.test(model, x_test).item()
+            model = learner.train(x_train, y_train)
+            pred = learner.test(model, x_test).item()
 
             if dates[i] not in self.filteringDates:
                 y_true_list.append(y_test + yt[i])

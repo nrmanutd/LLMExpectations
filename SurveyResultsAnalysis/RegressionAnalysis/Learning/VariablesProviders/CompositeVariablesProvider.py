@@ -1,4 +1,4 @@
-from SurveyResultsAnalysis.RegressionAnalysis.Learning.BaseVariablesProvider import BaseVariablesProvider
+from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.BaseVariablesProvider import BaseVariablesProvider
 
 
 class CompositeVariablesProvider(BaseVariablesProvider):

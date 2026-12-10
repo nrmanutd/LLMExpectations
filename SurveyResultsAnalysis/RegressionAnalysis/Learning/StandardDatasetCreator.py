@@ -14,7 +14,8 @@ from SurveyResultsAnalysis.RegressionAnalysis.Learning.BaseDatasetCreator import
 
 
 class StandardDatasetCreator(BaseDatasetCreator):
-    def __init__(self, inflationExpectations, inflationProvider: BaseInflationProvider, usdrubRateProvider: BaseCurrencyProvider, keyRateProvider: BaseKeyRateProvider, inflationExpectationsProvider: BaseInflationExpectationsProvider, targetVariable: str, isDelta: bool, isDummy: bool, datesToExclude = None, datesToInclude = None):
+    def __init__(self, inflationExpectations, inflationProvider: BaseInflationProvider, usdrubRateProvider: BaseCurrencyProvider, keyRateProvider: BaseKeyRateProvider, inflationExpectationsProvider: BaseInflationExpectationsProvider, embeddings, targetVariable: str, isDelta: bool, isDummy: bool, datesToExclude = None, datesToInclude = None):
+        self.embeddings = embeddings
         self.usdrubRateProvider = usdrubRateProvider
         self.inflationProvider = inflationProvider
         self.inflationExpectationsProvider = inflationExpectationsProvider
@@ -119,6 +120,8 @@ class StandardDatasetCreator(BaseDatasetCreator):
             rows.append(row)
 
         regression_df = pd.DataFrame(rows)
+
+        regression_df.to_excel('regression_df.xlsx')
         return regression_df
 
     def _createDeltasDataset(self, survey, variables, nMonth):
@@ -237,6 +240,18 @@ class StandardDatasetCreator(BaseDatasetCreator):
 
         if 'X51' in variables:
             av.append(('X51', self.inflationExpectationsProvider.getInflationExpectations(surveyDate)))
+
+        if len(self.embeddings) == 0:
+            return av
+
+        embeddingVariables = len(self.embeddings.iloc[0])
+        variablesNames = [f'X_emb_{x}' for x in range(embeddingVariables)]
+        row = self.embeddings[surveyDate]
+        for iv in range(len(variablesNames)):
+            v = variablesNames[iv]
+            if v in variables:
+                val = row[iv]
+                av.append((v, val))
 
         return av
 

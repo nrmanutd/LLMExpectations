@@ -3,12 +3,15 @@ from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.ARLearner import ARLearner
+from SurveyResultsAnalysis.RegressionAnalysis.Learning.ARRidgeLearner import ARRidgeLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.ARXLearner import ARXLearner
-from SurveyResultsAnalysis.RegressionAnalysis.Learning.AllVariablesProvider import AllVariablesProvider
-from SurveyResultsAnalysis.RegressionAnalysis.Learning.CompositeVariablesProvider import CompositeVariablesProvider
+from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.AllVariablesProvider import AllVariablesProvider
+from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.CompositeVariablesProvider import CompositeVariablesProvider
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.ElasticNetLearner import ElasticNetLearner
-from SurveyResultsAnalysis.RegressionAnalysis.Learning.RegressionVariablesProvider import RegressionVariablesProvider
+from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.RegressionVariablesProvider import RegressionVariablesProvider
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.RidgeLearner import RidgeLearner
+from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.VariablesProviderFactory import \
+    VariablesProviderFactory, getTotalNumberOfTokens
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.XGBoostLearner import XGBoostLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.XGBoostLearner_Optuna import XGBoostHyperparametersLearner
 from SurveyResultsAnalysis.helpers import load_pdtable, aggregate_survey, \
@@ -24,7 +27,7 @@ def _load_one(rootFolder: Path, folder: str, name: str, cutoffDate: str):
         s = load_pdtable_only_12m_expectations_from_localLLM(f, cutoffDate)
 
     s = aggregate_survey(s)
-    s.to_excel('survey.xlsx')
+    s.to_excel(f'survey_{name}.xlsx')
     return name, s
 
 def loadSurveyResults(rootFolder: Path, surveyResults, cutoffDate: str, max_workers: int = 12):
@@ -48,14 +51,37 @@ def getSurveyVisualization(predictions, dates):
     result_df.index.name = 'date'
     return result_df
 
+def getARIdx(datatype: str, forecasting_datatype: str, modelKey: str):
+    idxs = []
 
-def getLearner(isDelta: bool, isDummy: bool, featuresMatrix, learnerType: str, datatype: str):
+    if 'survey' in forecasting_datatype:
+        idxs.append(0)
+
+    if 'only_new_data' in datatype:
+        p = int(datatype.replace('only_new_data (', '').replace(')', ''))
+    else:
+        p = 2
+
+    totalNumberOfTokens = getTotalNumberOfTokens(modelKey)
+
+    startIdx = 0 if len(idxs) == 0 else 1
+    embeddingsShift = totalNumberOfTokens if 'embeddings' in forecasting_datatype else 0
+
+    idxs = idxs + list(range(embeddingsShift + startIdx, embeddingsShift + startIdx + p))
+    return idxs
+
+def getallHardAndLags(p: int, isDelta: bool, featuresMatrix):
+    return CompositeVariablesProvider([RegressionVariablesProvider(isDelta, p), AllVariablesProvider(featuresMatrix)])
+
+def getLearner(isDelta: bool, isDummy: bool, featuresMatrix, learnerType: str, datatype: str, forecasting_datatype: str, modelKey: str):
+    forecastingProvider = VariablesProviderFactory.createForecastingVariablesProvider(forecasting_datatype, modelKey)
+
     if 'XGBoost' in learnerType:
         if 'only_new_data' in datatype:
             p = int(datatype.replace('only_new_data (', '').replace(')', ''))
             variablesProvider = RegressionVariablesProvider(isDelta, p)
         else:
-            variablesProvider = AllVariablesProvider(isDelta, featuresMatrix)
+            variablesProvider = getallHardAndLags(2, isDelta, featuresMatrix)
 
         if learnerType == 'XGBoost':
             learner = XGBoostLearner(isDummy)
@@ -63,6 +89,8 @@ def getLearner(isDelta: bool, isDummy: bool, featuresMatrix, learnerType: str, d
             learner = XGBoostHyperparametersLearner(isDummy)
         else:
             raise ValueError(f'Unknown learner type: {learnerType}')
+
+        baseLearner = learner
     elif 'AR(' in learnerType:
         p = int(learnerType.replace('AR(', '').replace(')', ''))
         if p > 6:
@@ -70,28 +98,51 @@ def getLearner(isDelta: bool, isDummy: bool, featuresMatrix, learnerType: str, d
 
         variablesProvider = RegressionVariablesProvider(isDelta, p)
         learner = ARLearner(isDummy, p)
+        baseLearner = learner
     elif 'ARX(' in learnerType:
         p = int(learnerType.replace('ARX(', '').replace(')', ''))
         if p > 6:
             raise ValueError(f'p for ARX(p) should be <= 6, instead: {p}')
 
-        variablesProvider = CompositeVariablesProvider([RegressionVariablesProvider(isDelta, p), AllVariablesProvider(isDelta, featuresMatrix)])
+        variablesProvider = getallHardAndLags(p, isDelta, featuresMatrix)
         learner = ARXLearner(isDummy, p)
+        baseLearner = learner
+    elif 'ARRidge(' in learnerType:
+        p = int(learnerType.replace('ARRidge(', '').replace(')', ''))
+        if p > 6:
+            raise ValueError(f'p for ARRidge(p) should be <= 6, instead: {p}')
+
+        if 'only_new_data' in datatype:
+            p_data = int(datatype.replace('only_new_data (', '').replace(')', ''))
+            if p_data != p:
+                raise ValueError(f'Incorrect lags: by model is {p} and by data is {p_data}')
+
+            variablesProvider = RegressionVariablesProvider(isDelta, p)
+        else:
+            variablesProvider = getallHardAndLags(p, isDelta, featuresMatrix)
+
+        arIdx = getARIdx(datatype, forecasting_datatype, modelKey)
+        print(f'AR idx = {arIdx}')
+        learner = ARRidgeLearner(isDummy, p, ar_indices=arIdx, ridge_indices=None)
+        baseLearner = ARRidgeLearner(isDummy, p, ar_indices=range(p), ridge_indices=None)
+
     elif learnerType == 'Elastic Net':
-        variablesProvider = AllVariablesProvider(isDelta, featuresMatrix)
+        variablesProvider = getallHardAndLags(2, isDelta, featuresMatrix)
         learner = ElasticNetLearner(isDummy)
+        baseLearner = learner
     elif learnerType == 'Ridge':
         if 'only_new_data' in datatype:
             p = int(datatype.replace('only_new_data (', '').replace(')', ''))
             variablesProvider = RegressionVariablesProvider(isDelta, p)
         else:
-            variablesProvider = AllVariablesProvider(isDelta, featuresMatrix)
+            variablesProvider = getallHardAndLags(2, isDelta, featuresMatrix)
 
         learner = RidgeLearner(isDummy)
+        baseLearner = learner
     else:
         raise ValueError(f'Incorrect learner type {learnerType}')
 
-    return variablesProvider, learner
+    return variablesProvider, forecastingProvider, learner, baseLearner
 
 def transformInputSurveys(averagingMode: bool, surveyResults, modellingResults, bucketSize: int):
     if not averagingMode:

@@ -1,14 +1,13 @@
-from SurveyResultsAnalysis.RegressionAnalysis.Learning.BaseVariablesProvider import BaseVariablesProvider
-from SurveyResultsAnalysis.RegressionAnalysis.Learning.RegressionVariablesProvider import RegressionVariablesProvider
+from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.BaseVariablesProvider import BaseVariablesProvider
+from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.RegressionVariablesProvider import RegressionVariablesProvider
 
 
 class AllVariablesProvider(BaseVariablesProvider):
-    def __init__(self, isDelta, featuresMatrix):
+    def __init__(self, featuresMatrix):
         self.featuresMatrix = featuresMatrix
-        self.regressionVariables = RegressionVariablesProvider(isDelta, 1).getBaseVariables('')
 
     def getBaseVariables(self, configuration: str) -> list[str]:
-        variables = self.regressionVariables.copy()
+        variables = []
         row = self.featuresMatrix.loc[configuration]
 
         for col_name, value in row.items():

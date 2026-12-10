@@ -14,6 +14,7 @@ def process_one_j(j, survey, surveyRegressionService: BaseSurveyRegressionServic
     ty, tr, tm, tdates = surveyRegressionService.fitWithConfig(
         survey, targetModelVariables, isOOS, isExpandingOOS,
         cutoff_date=cutoff_date, nMonth=curNMonth)
+
     by, br, bm, bdates = surveyRegressionService.fitBaseVariablesWithConfig(
         survey, baseModelVariables, isOOS, isExpandingOOS,
         cutoff_date=cutoff_date, nMonth=curNMonth)
