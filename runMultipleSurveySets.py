@@ -16,18 +16,18 @@ offsetDays = -6
 profilesFolder = Path('./data/Target profiles')
 profilesCount = 100
 
-surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays, start_date=datetime.strptime('2025.01.01', '%Y.%m.%d'))
+surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays, start_date=datetime.strptime('2014.01.01', '%Y.%m.%d'))
 #surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays, start_date=datetime.strptime('2014.01.01', '%Y.%m.%d'), end_date=datetime.strptime('2014.04.01', '%Y.%m.%d'))
 #surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays)
 
 #surveyDates = getDatesRowWithMonthlyStep('2020.12.01', '2021.01.01')
 #surveyDates = getDatesRowWithWeeklyStep('2022.03.12', '2022.05.07')
 
-#models = ['datedgpt', 'chrono', 'pit']
-models = ['pit']
+models = ['datedgpt', 'chrono', 'pit']
+#models = ['pit']
 
 #experimentNamesTemplate = ['news_harddata', 'news_only', 'harddata_only']
-experimentNamesTemplate = ['harddata_only']
+experimentNamesTemplate = ['news_only']
 cfgNewsAndData = ExperimentsConfiguration(
     useMarkerGoods=True,
     useEconomy=True,
@@ -47,7 +47,7 @@ cfgData = ExperimentsConfiguration(
     )
 
 #cfgs = [cfgNewsAndData, cfgNews, cfgData]
-cfgs = [cfgData]
+cfgs = [cfgNews]
 
 for j in range(len(models)):
     for i in range(len(cfgs)):
