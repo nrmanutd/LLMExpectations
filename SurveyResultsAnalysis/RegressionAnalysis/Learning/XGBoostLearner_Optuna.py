@@ -22,7 +22,7 @@ class XGBoostHyperparametersLearner(BaseLearner):
         self.isDummy = isDummy
         self.last_best_params_ = None
         self.last_cv_rmse_ = None
-        optuna.logging.set_verbosity(optuna.logging.WARNING)
+        optuna.logging.set_verbosity(optuna.logging.CRITICAL)
 
     def test(self, model, x_test):
         x_test = np.asarray(x_test, dtype=np.float32).copy()
