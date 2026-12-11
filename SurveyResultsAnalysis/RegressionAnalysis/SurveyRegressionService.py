@@ -4,12 +4,15 @@ import numpy as np
 import pandas as pd
 
 from joblib import Parallel, delayed, parallel_config
+
+from Logging.BaseLogger import BaseLogger
 from SurveyResultsAnalysis.RegressionAnalysis.BaseSurveyRegressionService import BaseSurveyRegressionService
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.BaseDatasetCreator import BaseDatasetCreator
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.BaseLearner import BaseLearner
 
 class SurveyRegressionService(BaseSurveyRegressionService):
-    def __init__(self, datasetCreator: BaseDatasetCreator, learner: BaseLearner, baseLearner: BaseLearner, filteringDates: set[np.datetime64]|None = None):
+    def __init__(self, datasetCreator: BaseDatasetCreator, learner: BaseLearner, baseLearner: BaseLearner, logger: BaseLogger, filteringDates: set[np.datetime64]|None = None):
+        self.logger = logger
         self.learner = learner
         self.baseLearner = baseLearner
         self.datasetCreator = datasetCreator
@@ -137,7 +140,7 @@ class SurveyRegressionService(BaseSurveyRegressionService):
 
             for k, (i, pred) in enumerate(results, 1):
                 predictions[i - start_n] = pred
-                print(f"OOS progress: {k / n_tasks:.1%}")
+                self.logger.logDebug(f"OOS progress: {k / n_tasks:.1%}")
 
         # Сбор результатов в исходном порядке
         y_true_list = []

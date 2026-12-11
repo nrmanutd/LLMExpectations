@@ -5,6 +5,7 @@ import numpy as np
 from joblib import Parallel, delayed
 
 from Configuration import configuration
+from Logging.SimpleLogger import SimpleLogger
 from SurveyLogic.PromptBuilders.PromptBuilderFactory import PromptBuilderFactory
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.StandardDatasetCreator import StandardDatasetCreator
 from SurveyResultsAnalysis.RegressionAnalysis.MultipleSurveyRegressionService import MultipleSurveyRegressionService
@@ -18,6 +19,7 @@ from SurveyResultsAnalysis.helpers import load_from_official_statistics, saveMat
 
 rootFolder = Path('data/SurveyResults/')
 outputFolder = Path('ForecastingResults')
+logger = SimpleLogger()
 
 modellingResults = completedSurveys
 
@@ -26,7 +28,7 @@ bucketSize = 3
 
 #idx = [6, 31, 30, 21, 26, 28, 32, 33, 34]
 #idx = [6, 31, 30, 36, 32, 33, 34, 35]
-idx = [-x + len(modellingResults) - 1 for x in range(1)]
+idx = [-x + len(modellingResults) - 1 for x in range(6)]
 
 #data_type = 'hard_data'
 featuresDescriptionPath = Path('data/LLMSurveys_Configurations_harddata.xlsx')
@@ -36,7 +38,7 @@ data_type = 'only_new_data (2)'
 #featuresDescriptionPath = Path('data/LLMSurveys_Configurations.xlsx')
 #idx = range(len(modellingResults))
 
-forecasting_data_types = ['survey', 'embeddings', 'survey_embeddings']#|survey|embeddings|survey_embeddings
+forecasting_data_types = ['embeddings', 'survey_embeddings']#|survey|embeddings|survey_embeddings
 
 modellingResults = [modellingResults[x] for x in idx]
 
@@ -126,7 +128,7 @@ for i_learner in range(len(learnersNames)):
                                     matrices = [relativeRMSEGain, llmRMSE, pValueCWTest, dieboldMarianoTest, shareOfLLMBetter, loom, minloo, shareOfBestPoint, adjRSquared]
 
                                     for i in range(len(modellingResults)):
-                                        print(f'[{time.time() - tStart:.2f}s] Model #{i + 1} of {len(modellingResults)}: {modellingResults[i][1]}')
+                                        logger.logDebug(f'Model #{i + 1} of {len(modellingResults)}: {modellingResults[i][1]}')
                                         modelKey = modellingResults[i][1]
                                         variablesProvider, forecastingVariablesProvider, learner, baseLearner = getLearner(isDelta,
                                                                                                               isDummy,
@@ -134,7 +136,7 @@ for i_learner in range(len(learnersNames)):
                                                                                                               learnerName,
                                                                                                               data_type,
                                                                                                               forecasting_data, modelKey)
-                                        print(modelKey)
+                                        logger.logDebug(modelKey)
 
                                         survey = surveyResults[modelKey]
                                         embeddings = survey['embedding_mean']
@@ -146,7 +148,7 @@ for i_learner in range(len(learnersNames)):
                                                                                 isDelta, isDummy,
                                                                                 datesToExclude)
 
-                                        surveyRegressionService = SurveyRegressionService(dataSetCreator, learner, baseLearner)
+                                        surveyRegressionService = SurveyRegressionService(dataSetCreator, learner, baseLearner, logger)
                                         if averagingMode:
                                             surveyRegressionService = MultipleSurveyRegressionService(
                                                 surveyRegressionService)
@@ -162,7 +164,7 @@ for i_learner in range(len(learnersNames)):
                                             baseModelVariables[0].append('X7')
 
                                         cutoff_date = next(v for k, v in cutoffs[1].items() if k in modelKey)
-                                        print(cutoff_date)
+                                        logger.logDebug(cutoff_date)
                                         results = Parallel(n_jobs=1, backend="loky", verbose=10)(#n_jobs=-1
                                             delayed(process_one_j)(
                                                 j, survey, surveyRegressionService, targetModelVariables, baseModelVariables,
