@@ -26,8 +26,7 @@ bucketSize = 3
 
 #idx = [6, 31, 30, 21, 26, 28, 32, 33, 34]
 #idx = [6, 31, 30, 36, 32, 33, 34, 35]
-idx = [-x + len(modellingResults) - 1 for x in range(6)]
-
+idx = [-x + len(modellingResults) - 1 for x in range(1)]
 
 #data_type = 'hard_data'
 featuresDescriptionPath = Path('data/LLMSurveys_Configurations_harddata.xlsx')
@@ -62,7 +61,7 @@ variables = ['IE', 'CPI']
 #learnersNames = ['AR(2)', 'XGBoost', 'Ridge']
 #learnersNames = ['AR(2)', 'XGBoost', 'XGBoostHS']
 #learnersNames = ['ARRidge(2)', 'XGBoost']#, 'XGBoostHS']
-learnersNames = ['XGBoostHS']
+learnersNames = ['ARRidge(2)', 'XGBoost']
 
 #learnersNames = ['XGBoost', 'XGBoostHS']
 #learnersNames = ['ARX(2)', 'XGBoost', 'XGBoostHS']

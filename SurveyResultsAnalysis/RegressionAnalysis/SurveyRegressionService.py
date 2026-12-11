@@ -3,6 +3,7 @@ import time
 import numpy as np
 import pandas as pd
 
+from joblib import Parallel, delayed, parallel_config
 from SurveyResultsAnalysis.RegressionAnalysis.BaseSurveyRegressionService import BaseSurveyRegressionService
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.BaseDatasetCreator import BaseDatasetCreator
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.BaseLearner import BaseLearner
@@ -62,6 +63,21 @@ class SurveyRegressionService(BaseSurveyRegressionService):
         )
 
         return ay, ap, model, dates_list
+
+    def _fit_oos_iteration(self, learner, x, y, i):
+        """
+        Обучение и прогнозирование для одной точки OOS.
+        """
+
+        x_train = x[:i]
+        y_train = y[:i]
+
+        x_test = x[i:i + 1]
+
+        model = learner.train(x_train, y_train)
+        pred = learner.test(model, x_test).item()
+
+        return pred
 
     def fit_oos(self, survey, vars, useBaseLearner: bool, cutoff_date: np.datetime64|None, nMonth=1):
         """
