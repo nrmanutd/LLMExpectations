@@ -2,14 +2,15 @@ import math
 import time
 import numpy as np
 
+from Logging.BaseLogger import BaseLogger
 from SurveyResultsAnalysis.RegressionAnalysis.BaseSurveyRegressionService import BaseSurveyRegressionService
 from SurveyResultsAnalysis.RegressionAnalysis.ForecastRobustness import ForecastRobustness
 
 
 def process_one_j(j, survey, surveyRegressionService: BaseSurveyRegressionService, targetModelVariables, baseModelVariables,
-                  isOOS, isExpandingOOS, cutoff_date, nStepsAhead, tStart):
+                  isOOS, isExpandingOOS, cutoff_date, nStepsAhead, logger: BaseLogger):
     curNMonth = nStepsAhead[j]
-    print(f'[{time.time() - tStart:.2f}s] nStepsAhead = {curNMonth}...')
+    logger.logDebug(f'nStepsAhead = {curNMonth}...')
 
     ty, tr, tm, tdates = surveyRegressionService.fitWithConfig(
         survey, targetModelVariables, isOOS, isExpandingOOS,
@@ -19,7 +20,7 @@ def process_one_j(j, survey, surveyRegressionService: BaseSurveyRegressionServic
         survey, baseModelVariables, isOOS, isExpandingOOS,
         cutoff_date=cutoff_date, nMonth=curNMonth)
 
-    print(f'[{time.time() - tStart:.2f}s] Finished training for nStepsAhead = {curNMonth}...')
+    logger.logDebug(f'Finished training for nStepsAhead = {curNMonth}...')
 
     e_llm = ty - tr
     e_base = by - br

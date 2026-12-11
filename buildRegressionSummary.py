@@ -1,4 +1,3 @@
-import time
 from pathlib import Path
 
 import numpy as np
@@ -84,7 +83,6 @@ keyRateProvider = PromptBuilderFactory.createKeyRateProvider()
 inflationExpectationsProvider = PromptBuilderFactory.createInflationExpectationsProvider()
 
 green_max_flags = [True, False, False, False, True, True, True, False, True]
-tStart = time.time()
 
 row_names = [x[1] for x in modellingResults]
 col_names = [f'{f'{x - 1} мес + ' if x > 1 else ''}1 нед' for x in nStepsAhead]
@@ -93,7 +91,7 @@ featuresMatrix = getFeaturesDescriptions(featuresDescriptionPath, row_names)
 for i_learner in range(len(learnersNames)):
     for i_cutoff_date in range(len(cutoff_dates)):
         for i_excludeDatesFilter in range(len(excludeDatesFilter)):
-            print(f'[{time.time() - tStart:.2f}s] Датасет: {excludeDatesFilter[i_excludeDatesFilter]}')
+            logger.logDebug(f'Датасет: {excludeDatesFilter[i_excludeDatesFilter]}')
             for var in variables:
                 for i_useDelta in range(len(useDelta)):
                     for i_useOOS in range(len(useOOS)):
@@ -168,7 +166,7 @@ for i_learner in range(len(learnersNames)):
                                         results = Parallel(n_jobs=1, backend="loky", verbose=10)(#n_jobs=-1
                                             delayed(process_one_j)(
                                                 j, survey, surveyRegressionService, targetModelVariables, baseModelVariables,
-                                                isOOS, isExpandingOOS, cutoff_date, nStepsAhead, tStart
+                                                isOOS, isExpandingOOS, cutoff_date, nStepsAhead, logger
                                             )
                                             for j in range(len(nStepsAhead))
                                         )
