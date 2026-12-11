@@ -61,7 +61,7 @@ variables = ['IE', 'CPI']
 #learnersNames = ['AR(2)', 'XGBoost', 'Ridge']
 #learnersNames = ['AR(2)', 'XGBoost', 'XGBoostHS']
 #learnersNames = ['ARRidge(2)', 'XGBoost']#, 'XGBoostHS']
-learnersNames = ['ARRidge(2)', 'XGBoost']
+learnersNames = ['XGBoostHS']
 
 #learnersNames = ['XGBoost', 'XGBoostHS']
 #learnersNames = ['ARX(2)', 'XGBoost', 'XGBoostHS']
@@ -163,7 +163,7 @@ for i_learner in range(len(learnersNames)):
 
                                         cutoff_date = next(v for k, v in cutoffs[1].items() if k in modelKey)
                                         print(cutoff_date)
-                                        results = Parallel(n_jobs=-1, backend="loky", verbose=10)(#n_jobs=-1
+                                        results = Parallel(n_jobs=1, backend="loky", verbose=10)(#n_jobs=-1
                                             delayed(process_one_j)(
                                                 j, survey, surveyRegressionService, targetModelVariables, baseModelVariables,
                                                 isOOS, isExpandingOOS, cutoff_date, nStepsAhead, tStart
@@ -185,8 +185,8 @@ for i_learner in range(len(learnersNames)):
                                             if not isOOS:
                                                 adjRSquared[i, j] = res['adjRSquared']
 
-                                    filePrefix = f'{outputFolder}\\{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_fd={forecasting_data}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{learnerName}_sn_({len(modellingResults)})'
+                                    filePrefix = f'{outputFolder}/{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_fd={forecasting_data}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{learnerName}_sn_({len(modellingResults)})'
                                     saveMatricesToExcel(matrices, headers, filePrefix, row_names, col_names, green_max_flags, featuresMatrix)
 
                                     targetFilePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_{'dummy' if isDummy else 'no_dummy'}_sn'
-                                    copy_sheet_into_target(f'{filePrefix}.xlsx', f'{outputFolder}\\all_{targetFilePrefix}.xlsx')
+                                    copy_sheet_into_target(f'{filePrefix}.xlsx', f'{outputFolder}/all_{targetFilePrefix}.xlsx')

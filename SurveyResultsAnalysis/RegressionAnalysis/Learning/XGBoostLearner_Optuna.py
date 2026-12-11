@@ -14,7 +14,7 @@ from SurveyResultsAnalysis.RegressionAnalysis.Learning.BaseLearner import BaseLe
 class XGBoostHyperparametersLearner(BaseLearner):
     # Настройки эксперимента. Публичные сигнатуры остаются прежними.
     N_TRIALS = 30
-    N_XGB_JOBS = 2
+    N_XGB_JOBS = 1
     CV_GAP = 0  # Для y_{t+h} из признаков в t может потребоваться h-1.
     MIN_CV_TRAIN = 10
     RANDOM_STATE = 42
@@ -71,6 +71,7 @@ class XGBoostHyperparametersLearner(BaseLearner):
 
     def train(self, x_train, y_train):
         print(f'Training xgboost optuna')
+        optuna.logging.set_verbosity(optuna.logging.CRITICAL)
         x_train = np.asarray(x_train, dtype=np.float32)
         y_train = np.asarray(y_train, dtype=np.float64).reshape(-1)
         if x_train.ndim != 2 or x_train.shape[0] != y_train.size:
@@ -130,9 +131,9 @@ class XGBoostHyperparametersLearner(BaseLearner):
             ),
         )
         tstart = time.time()
-        print(f'[{tstart:.2f}s] Starting optuna...')
+        #print(f'[{tstart:.2f}s] Starting optuna...')
         study.optimize(objective, n_trials=self.N_TRIALS, n_jobs=1)
-        print(f'[{time.time() - tstart:.2f}s] Finished optuna after starting at {tstart:.2f}...')
+        #print(f'[{time.time() - tstart:.2f}s] Finished optuna after starting at {tstart:.2f}...')
 
         best_params = dict(study.best_params)
         if n_features <= 3:
@@ -142,8 +143,8 @@ class XGBoostHyperparametersLearner(BaseLearner):
         self.last_cv_rmse_ = float(np.sqrt(study.best_value))
 
         # ВАЖНО: финальная модель обучается заново на ВСЕХ доступных на t данных.
-        print(f'[{time.time() - tstart:.2f}s] Training new model on best parameters...')
+        #print(f'[{time.time() - tstart:.2f}s] Training new model on best parameters...')
         model = self._make_estimator(best_params)
         model.fit(x_train, y_train)
-        print(f'[{time.time() - tstart:.2f}s] Finished training new model on best parameters.')
+        #print(f'[{time.time() - tstart:.2f}s] Finished training new model on best parameters.')
         return model

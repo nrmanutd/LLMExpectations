@@ -77,37 +77,30 @@ class SurveyRegressionService(BaseSurveyRegressionService):
         model = learner.train(x_train, y_train)
         pred = learner.test(model, x_test).item()
 
-        return pred
+        return i, pred
 
-    def fit_oos(self, survey, vars, useBaseLearner: bool, cutoff_date: np.datetime64|None, nMonth=1):
+    def fit_oos(self, survey, vars, useBaseLearner: bool,
+                cutoff_date: np.datetime64 | None, nMonth=1):
         """
-        Построение регрессии с расширяющимся окном (expanding window)
+        Построение регрессии с расширяющимся окном
         для прогнозирования следующей точки.
 
-        Parameters:
-        -----------
-        survey : данные опроса
-        vars : список переменных для модели
-        start_n : int
-            Начальный размер обучающей выборки.
+        Параллельное выполнение OOS-прогнозов на доступных CPU.
 
-        Returns:
-        --------
+        Returns
+        -------
         y_true : pd.Series
-            Фактические значения для OOS-периода.
         predictions : pd.Series
-            OOS-прогнозы.
         model_sm : str
-            Пустая строка для совместимости.
         dates : list
-            Даты прогнозируемых точек.
         """
 
         learner = self.baseLearner if useBaseLearner else self.learner
         df = self.datasetCreator.getDataset(survey, vars[0], nMonth)
 
-        print(vars)
-        print(df)
+        #print(vars)
+        #print(df)
+
         x = df[vars[0]].to_numpy(dtype=float)
         y = df[vars[1]].to_numpy(dtype=float)
         yt = df['YT'].to_numpy(dtype=float)
@@ -116,50 +109,50 @@ class SurveyRegressionService(BaseSurveyRegressionService):
         total_n = len(df)
         start_n = self.getStartIdx(dates, cutoff_date)
 
-        #print(f'Start index = {start_n} for cutoff date {cutoff_date}')
-
         if start_n is None:
-            raise ValueError(f'Невозможно определеить индекс начала для cutoff date {cutoff_date} среди дат {dates}')
+            raise ValueError(
+                f'Невозможно определить индекс начала для '
+                f'cutoff date {cutoff_date} среди дат {dates}'
+            )
 
         if total_n <= start_n:
             raise ValueError(
-                f"Недостаточно данных: total_n={total_n}, start_n={start_n}"
+                f"Недостаточно данных: total_n={total_n}, "
+                f"start_n={start_n}"
             )
 
+        # Параллельное обучение и прогнозирование
+        n_tasks = total_n - start_n
+        predictions = np.empty(n_tasks)
+
+        with parallel_config(
+                backend="loky",
+                n_jobs=-1,
+                inner_max_num_threads=1
+        ):
+            results = Parallel(return_as="generator_unordered")(
+                delayed(self._fit_oos_iteration)(learner, x, y, i)
+                for i in range(start_n, total_n)
+            )
+
+            for k, (i, pred) in enumerate(results, 1):
+                predictions[i - start_n] = pred
+                print(f"OOS progress: {k / n_tasks:.1%}")
+
+        # Сбор результатов в исходном порядке
         y_true_list = []
         pred_list = []
         dates_list = []
 
-        loggingStep = (total_n - start_n) / 5
-        nextValue = loggingStep
-        st = time.time()
+        for j, i in enumerate(range(start_n, total_n)):
+            actual = y[i] + yt[i]
+            pred = predictions[j] + yt[i]
 
-        for i in range(start_n, total_n):
-            #print(f'[{time.time() - st}] Survey regression service training #{i} of {total_n - start_n}')
-            if i - start_n >= nextValue:
-                #print(f'[{time.time() - st:.1f}s] OOS progress: {(i - start_n) / (total_n - start_n) * 100:.1f}%')
-                nextValue += loggingStep
-            # Expanding window:
-            # обучаемся на [0, ..., i-1]
-            x_train = x[:i]
-            y_train = y[:i]
+            if dates[i] in self.filteringDates:
+                pred = actual
 
-            # ВАЖНО:
-            # i:i+1 сохраняет двумерную форму (1, n_features)
-            x_test = x[i:i + 1]
-            y_test = y[i]
-
-            model = learner.train(x_train, y_train)
-            pred = learner.test(model, x_test).item()
-
-            if dates[i] not in self.filteringDates:
-                y_true_list.append(y_test + yt[i])
-                pred_list.append(pred + yt[i])
-            else:
-                #print(f'Fixing: {y_test + yt[i]} instead of prediction {pred + yt[i]} at date {dates[i]}')
-                y_true_list.append(y_test + yt[i])
-                pred_list.append(y_test + yt[i])
-
+            y_true_list.append(actual)
+            pred_list.append(pred)
             dates_list.append(dates[i])
 
         y_true_result = pd.Series(
