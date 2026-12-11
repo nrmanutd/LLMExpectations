@@ -70,7 +70,7 @@ class XGBoostHyperparametersLearner(BaseLearner):
         )
 
     def train(self, x_train, y_train):
-        print(f'Training xgboost optuna')
+        #print(f'Training xgboost optuna')
         optuna.logging.set_verbosity(optuna.logging.CRITICAL)
         x_train = np.asarray(x_train, dtype=np.float32)
         y_train = np.asarray(y_train, dtype=np.float64).reshape(-1)
