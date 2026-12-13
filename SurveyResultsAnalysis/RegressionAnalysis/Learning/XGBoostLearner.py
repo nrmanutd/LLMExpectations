@@ -27,7 +27,7 @@ class XGBoostLearner(BaseLearner):
             subsample=0.8,
             colsample_bytree=0.8,
             tree_method="hist",
-            n_jobs=-1,
+            n_jobs=1,
             random_state=42,
         )
 

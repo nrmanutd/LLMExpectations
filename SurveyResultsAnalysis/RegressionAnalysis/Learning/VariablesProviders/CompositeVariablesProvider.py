@@ -7,8 +7,8 @@ class CompositeVariablesProvider(BaseVariablesProvider):
 
     def getBaseVariables(self, configuration: str) -> list[str]:
         result = []
-        for i in range(len(self.providers)):
-            p = self.providers[i]
-            result += p.getBaseVariables(configuration)
 
-        return [x for x in set(result)]
+        for p in self.providers:
+            result.extend(p.getBaseVariables(configuration))
+
+        return list(dict.fromkeys(result))

@@ -162,12 +162,7 @@ def load_pdtable_only_12m_expectations_from_localLLM(folder: Path, cutoffDate: s
         for file in files:
             respond = load_respond_from_json(f'{work_folder}/{file}')
 
-            match = re.search(r'(\d+(?:[.,]\d+)?)\s*(%|percent|percentage|ppp|per|pp|.)', respond.expected_inflation_12m_pct_cat)
-            if not match:
-                print(respond.expected_inflation_12m_pct_cat)
-                continue
-
-            expectedInflation = float(match.group(1).replace(',', '.'))
+            expectedInflation = float(respond.expected_inflation_12m_pct_cat)
             rows.append({
                 'date': datetime.strptime(respond.target_date, "%d.%m.%Y"),
                 'expected_12m': expectedInflation,
