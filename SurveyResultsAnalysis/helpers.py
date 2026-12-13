@@ -1,11 +1,16 @@
 import json
 import re
-import pandas as pd
+import shutil
+import tempfile
+import zipfile
 from datetime import date as dateType
-from typing import Optional, Union
-from datetime import datetime, timedelta
+from datetime import datetime
+from datetime import timedelta
 from pathlib import Path
 from typing import Optional
+from typing import Union
+
+import pandas as pd
 
 from SurveyLogic.SurveyResults.InflationSurveyRespond import InflationSurveyRespond
 from experimentsConfiguration import ExperimentsConfiguration
@@ -66,68 +71,109 @@ def getCategory(answeredCategory: str, type: str):
     raise ValueError(f'Unknown answer category: {answeredCategory}')
 
 def load_pdtable(folder: Path, cutoffDate: str):
-    files = os.listdir(folder)
-    files = [f for f in files if os.path.isfile(os.path.join(folder, f))]
-    files = [f for f in files if f.endswith('.json')]
+    # Проверяем, существует ли zip-архив с таким именем (без расширения .zip)
+    zip_path = Path(f"{folder}.zip")
+    tmp_dir = None
+    work_folder = folder
 
-    rows = []
-    for file in files:
-        respond = load_respond_from_json(f'{folder}/{file}')
+    if zip_path.is_file():
+        tmp_dir = tempfile.mkdtemp()
+        try:
+            with zipfile.ZipFile(zip_path, 'r') as zf:
+                zf.extractall(tmp_dir)
+            work_folder = Path(tmp_dir)
+            print(f"Распакован архив {zip_path} во временную папку {tmp_dir}")
+        except Exception:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+            raise
 
-        expectedCategory = getCategory(respond.expected_inflation_1m_category, 'expected')
-        observableCategory = getCategory(respond.observable_inflation_last_1m_category, 'observable')
+    try:
+        files = os.listdir(work_folder)
+        files = [f for f in files if os.path.isfile(os.path.join(work_folder, f))]
+        files = [f for f in files if f.endswith('.json')]
 
-        if expectedCategory is None or observableCategory is None:
-            continue
+        rows = []
+        for file in files:
+            respond = load_respond_from_json(f'{work_folder}/{file}')
 
-        if respond.expected_inflation_12m_pct is None or respond.observable_inflation_last_12m_pct is None:
-            continue
+            expectedCategory = getCategory(respond.expected_inflation_1m_category, 'expected')
+            observableCategory = getCategory(respond.observable_inflation_last_1m_category, 'observable')
 
-        rows.append({
-            'date': datetime.strptime(respond.target_date, "%d.%m.%Y"),
-            'expected_12m': float(respond.expected_inflation_12m_pct),
-            'observable_12m': float(respond.observable_inflation_last_12m_pct),
-            'expected_1m': expectedCategory,
-            'observable_1m': observableCategory
-        })
+            if expectedCategory is None or observableCategory is None:
+                continue
 
-    cutoff = datetime.strptime(cutoffDate, "%Y.%m.%d")
-    df = pd.DataFrame(rows)
+            if respond.expected_inflation_12m_pct is None or respond.observable_inflation_last_12m_pct is None:
+                continue
 
-    if df.empty:
-        return df
+            rows.append({
+                'date': datetime.strptime(respond.target_date, "%d.%m.%Y"),
+                'expected_12m': float(respond.expected_inflation_12m_pct),
+                'observable_12m': float(respond.observable_inflation_last_12m_pct),
+                'expected_1m': expectedCategory,
+                'observable_1m': observableCategory
+            })
 
-    return df.loc[df["date"] > cutoff].reset_index(drop=True)
+        cutoff = datetime.strptime(cutoffDate, "%Y.%m.%d")
+        df = pd.DataFrame(rows)
+
+        if df.empty:
+            return df
+
+        return df.loc[df["date"] > cutoff].reset_index(drop=True)
+    finally:
+        if tmp_dir is not None:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
 
 def load_pdtable_only_12m_expectations_from_localLLM(folder: Path, cutoffDate: str):
-    files = os.listdir(folder)
-    files = [f for f in files if os.path.isfile(os.path.join(folder, f))]
-    files = [f for f in files if f.endswith('.json')]
+    # Проверяем, существует ли zip-архив с таким именем (без расширения .zip)
+    zip_path = Path(f"{folder}.zip")
+    tmp_dir = None
+    work_folder = folder
 
-    rows = []
-    for file in files:
-        respond = load_respond_from_json(f'{folder}/{file}')
+    if zip_path.is_file():
+        tmp_dir = tempfile.mkdtemp()
+        try:
+            with zipfile.ZipFile(zip_path, 'r') as zf:
+                zf.extractall(tmp_dir)
+            work_folder = Path(tmp_dir)
+            print(f"Распакован архив {zip_path} во временную папку {tmp_dir}")
+        except Exception:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+            raise
 
-        match = re.search(r'(\d+(?:[.,]\d+)?)\s*(%|percent|percentage|ppp|per|pp|.)', respond.expected_inflation_12m_pct_cat)
-        if not match:
-            print(respond.expected_inflation_12m_pct_cat)
-            continue
+    try:
+        files = os.listdir(work_folder)
+        files = [f for f in files if os.path.isfile(os.path.join(work_folder, f))]
+        files = [f for f in files if f.endswith('.json')]
 
-        expectedInflation = float(match.group(1).replace(',', '.'))
-        rows.append({
-            'date': datetime.strptime(respond.target_date, "%d.%m.%Y"),
-            'expected_12m': expectedInflation,
-            'distibution': [float(x) for x in respond.numeric_distribution.split(";")],
-            'embeddings': [float(x) for x in respond.embedding.split(";")]
-        })
+        rows = []
+        for file in files:
+            respond = load_respond_from_json(f'{work_folder}/{file}')
 
-    cutoff = datetime.strptime(cutoffDate, "%Y.%m.%d")
-    df = pd.DataFrame(rows)
+            match = re.search(r'(\d+(?:[.,]\d+)?)\s*(%|percent|percentage|ppp|per|pp|.)', respond.expected_inflation_12m_pct_cat)
+            if not match:
+                print(respond.expected_inflation_12m_pct_cat)
+                continue
 
-    if df.empty:
-        return df
+            expectedInflation = float(match.group(1).replace(',', '.'))
+            rows.append({
+                'date': datetime.strptime(respond.target_date, "%d.%m.%Y"),
+                'expected_12m': expectedInflation,
+                'distibution': [float(x) for x in respond.numeric_distribution.split(";")],
+                'embeddings': [float(x) for x in respond.embedding.split(";")]
+            })
 
-    return df.loc[df["date"] > cutoff].reset_index(drop=True)
+        cutoff = datetime.strptime(cutoffDate, "%Y.%m.%d")
+        df = pd.DataFrame(rows)
+
+        if df.empty:
+            return df
+
+        return df.loc[df["date"] > cutoff].reset_index(drop=True)
+    finally:
+        if tmp_dir is not None:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
 def load_pdtable_with_repeats(folder: str):
     dates = pd.date_range(start='2016-01-01', end='2026-01-01', freq='QS', inclusive='both').tolist()

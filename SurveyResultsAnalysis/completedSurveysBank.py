@@ -50,4 +50,7 @@ completedSurveys = [
         ('local_datedgpt_llm_emb_harddata_only_-6d', 'DatedGPT 1.5b (hard data emb, 7d)'),
         ('local_chrono_llm_emb_harddata_only_-6d', 'Chrono 1.5b (hard data emb, 7d)'),
         ('local_pit_llm_emb_harddata_only_-6d', 'PITGPT 4b (hard data emb, 7d)'),
+        ('local_datedgpt_llm_emb_news_only_-6d', 'DatedGPT 1.5b (news emb, 7d)'),
+        ('local_chrono_llm_emb_news_only_-6d', 'Chrono 1.5b (news emb, 7d)'),
+        ('local_pit_llm_emb_news_only_-6d', 'PITGPT 4b (news emb, 7d)'),
 ]
