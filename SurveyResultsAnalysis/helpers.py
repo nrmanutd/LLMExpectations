@@ -70,22 +70,47 @@ def getCategory(answeredCategory: str, type: str):
 
     raise ValueError(f'Unknown answer category: {answeredCategory}')
 
-def load_pdtable(folder: Path, cutoffDate: str):
-    # Проверяем, существует ли zip-архив с таким именем (без расширения .zip)
+def _resolve_work_folder(folder: Path):
+    """
+    Возвращает (work_folder, tmp_dir).
+    Если существует {folder}.zip — распаковывает во временную папку и
+    возвращает путь к единственной подпапке внутри неё (папка, лежавшая в архиве).
+    Иначе возвращает исходный folder и None.
+    """
     zip_path = Path(f"{folder}.zip")
-    tmp_dir = None
-    work_folder = folder
 
-    if zip_path.is_file():
-        tmp_dir = tempfile.mkdtemp()
-        try:
-            with zipfile.ZipFile(zip_path, 'r') as zf:
-                zf.extractall(tmp_dir)
-            work_folder = Path(tmp_dir)
-            print(f"Распакован архив {zip_path} во временную папку {tmp_dir}")
-        except Exception:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
-            raise
+    if not zip_path.is_file():
+        return folder, None
+
+    tmp_dir = tempfile.mkdtemp()
+    try:
+        with zipfile.ZipFile(zip_path, 'r') as zf:
+            zf.extractall(tmp_dir)
+    except Exception:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        raise
+
+    # В архиве лежит папка (с тем же именем, что и архив/исходная папка).
+    # Ищем её внутри временной папки.
+    tmp_root = Path(tmp_dir)
+    entries = list(tmp_root.iterdir())
+    subdirs = [e for e in entries if e.is_dir()]
+
+    if len(subdirs) == 1 and len(entries) == 1:
+        # Ровно одна подпапка и больше ничего — это и есть рабочая директория
+        work_folder = subdirs[0]
+    else:
+        # На случай нестандартной структуры архива: если есть подпапка
+        # с именем исходной папки — берём её, иначе корень tmp
+        named = tmp_root / Path(folder).name
+        work_folder = named if named.is_dir() else tmp_root
+
+    print(f"Распакован архив {zip_path} -> рабочая директория {work_folder}")
+    return work_folder, tmp_dir
+
+
+def load_pdtable(folder: Path, cutoffDate: str):
+    work_folder, tmp_dir = _resolve_work_folder(folder)
 
     try:
         files = os.listdir(work_folder)
@@ -126,21 +151,7 @@ def load_pdtable(folder: Path, cutoffDate: str):
 
 
 def load_pdtable_only_12m_expectations_from_localLLM(folder: Path, cutoffDate: str):
-    # Проверяем, существует ли zip-архив с таким именем (без расширения .zip)
-    zip_path = Path(f"{folder}.zip")
-    tmp_dir = None
-    work_folder = folder
-
-    if zip_path.is_file():
-        tmp_dir = tempfile.mkdtemp()
-        try:
-            with zipfile.ZipFile(zip_path, 'r') as zf:
-                zf.extractall(tmp_dir)
-            work_folder = Path(tmp_dir)
-            print(f"Распакован архив {zip_path} во временную папку {tmp_dir}")
-        except Exception:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
-            raise
+    work_folder, tmp_dir = _resolve_work_folder(folder)
 
     try:
         files = os.listdir(work_folder)
