@@ -13,6 +13,7 @@ systemPromptEn = Path(f'{promptsPath}/systemPromptTemplateEn_v1.txt').read_text(
 respondentPrompt = Path(f'{promptsPath}/commonRespondentPromptTemplate.txt').read_text(encoding="utf-8")
 taskPrompt = Path(f'{promptsPath}/taskPromptTemplate.txt').read_text(encoding="utf-8")
 taskPromptEn = Path(f'{promptsPath}/taskPromptTemplateEn_v2.txt').read_text(encoding="utf-8")
+taskPromptTemplateEn = Path(f'{promptsPath}/taskPromptTemplateEn_v3.txt').read_text(encoding="utf-8")
 
 stateCommonPoliticalPrompt=Path(f'{promptsPath}/stateCommonPoliticalPrompt_0625.txt').read_text(encoding="utf-8")
 
