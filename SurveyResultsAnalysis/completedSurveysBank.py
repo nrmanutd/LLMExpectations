@@ -76,7 +76,7 @@ def getPromptType(prompt: str):
 
 def readSurveysWithAheadPeriodQuestion():
         #models = ['datedgpt', 'chrono', 'pit']
-        models = ['chrono']#, 'chrono', 'pit']
+        models = ['datedgpt', 'chrono', 'pit']
         cfgs = ['news_harddata', 'news_only', 'harddata_only']
         periods = ['1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '1 year']
 
@@ -84,10 +84,14 @@ def readSurveysWithAheadPeriodQuestion():
         for i in range(len(models)):
             for j in range(len(cfgs)):
                 for k in range(len(periods)):
+
                     currentModel = models[i]
                     currentPeriod = periods[k]
                     currentPromptType = cfgs[j]
                     experimentUniqueName = f'local_{currentModel}_llm_emb_{currentPromptType}_-6d_{currentPeriod}'
+
+                    if currentModel == 'pit'and currentPromptType == 'harddata_only':
+                        continue
 
                     key = f'{getModelName(currentModel)} ({getPromptType(currentPromptType)}, 7d)'
                     result.append((experimentUniqueName, key, currentPeriod))
