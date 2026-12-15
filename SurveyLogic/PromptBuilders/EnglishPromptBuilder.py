@@ -8,7 +8,8 @@ from SurveyLogic.PromptBuilders.Prompts import prompts
 
 
 class EnglishPromptBuilder(BasePromptBuilder):
-    def __init__(self, baseBuilder: BasePromptBuilder):
+    def __init__(self, baseBuilder: BasePromptBuilder, inflationExpectationsPeriod: str):
+        self.inflationExpectationsPeriod = inflationExpectationsPeriod
         self.baseBuilder = baseBuilder
 
     def buildPrompt(self, surveyDate: date, profile: ProfileData):
@@ -39,7 +40,7 @@ class EnglishPromptBuilder(BasePromptBuilder):
         data_ru = text.removesuffix(task_ru)
         data_en = self._translate_statistics(data_ru)
 
-        task_en = prompts.taskPromptEn
+        task_en = prompts.taskPromptTemplateEn.replace('{{PERIOD}}', self.inflationExpectationsPeriod)
         if not data_en:
             return task_en
 

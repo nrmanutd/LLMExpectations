@@ -55,14 +55,15 @@ class StandardDatasetCreator(BaseDatasetCreator):
             if self.targetVariable == 'CPI':
                 if i + 1 < len(df):
                     next_current_date = df.index[i + 1]
-                    current_value = self.inflationProvider.getAverageCommonYearInflationLastNMonth(next_current_date, 12)
+                    current_inflation = self.inflationProvider.getAverageCommonYearInflationLastNMonth(next_current_date, nMonth - 1)
+                    current_value = (current_inflation + 1) ** ((nMonth - 1) / 12) - 1
                     prevValues = np.full(6, np.nan)
                     pIdx = i - nMonth + 1
 
                     for k in range(6):
                         if pIdx >= 0:
                             sDate = survey.index[pIdx]
-                            prevValues[k] = self.inflationProvider.getAverageCommonYearInflationLastNMonth(sDate, 12)
+                            prevValues[k] = self.inflationProvider.getAverageCommonYearInflationLastNMonth(sDate, 1)
                         pIdx -= 1
 
                     dummyValue = self._getDummy(next_current_date)

@@ -12,6 +12,7 @@ from SurveyLogic.AsyncSurveyRunner import AsyncSurveyRunner
 from SurveyLogic.PromptBuilders.BasePromptBuilder import BasePromptBuilder
 from SurveyLogic.PromptBuilders.Profiles.ProfileDataLoader import ProfileDataLoader
 from SurveyLogic.PromptBuilders.Profiles.RandomSubsampleProfilesProvider import RandomSubsampleProfilesProvider
+from SurveyLogic.PromptBuilders.Profiles.SingleCommonProfileProvider import SingleCommonProfileProvider
 from SurveyLogic.PromptBuilders.Profiles.StandardProfilesProvider import StandardProfilesProvider
 from SurveyLogic.StandardSurveyRunner import StandardSurveyRunner
 from SurveyLogic.SurveyExecution.AdditionalInformationSurveyExecutor import AdditionalInformationSurveyExecutor
@@ -45,6 +46,13 @@ def createAsyncSurveyRunner(profilesFolder: Path, systemPromptBuilder: BasePromp
     profilesProvider = RandomSubsampleProfilesProvider(profilesProvider, profilesCount)
     surveyExecutor = StandardAsyncSurveyExecutor(systemPromptBuilder, promptBuilder, surveyer)
     #surveyExecutor = AdditionalInformationSurveyExecutor(surveyExecutor)
+
+    runner = AsyncSurveyRunner(surveySerializer, surveyExecutor, profilesProvider, logger)
+    return runner
+
+def createSingleProfileBasedAsyncRunner(profilesFolder: Path, systemPromptBuilder: BasePromptBuilder, promptBuilder: BasePromptBuilder, surveySerializer: BaseSurveySerializer, surveyer: AsyncSurveyer, logger: BaseLogger) -> AsyncSurveyRunner:
+    profilesProvider = SingleCommonProfileProvider(profilesFolder, ProfileDataLoader())
+    surveyExecutor = StandardAsyncSurveyExecutor(systemPromptBuilder, promptBuilder, surveyer)
 
     runner = AsyncSurveyRunner(surveySerializer, surveyExecutor, profilesProvider, logger)
     return runner

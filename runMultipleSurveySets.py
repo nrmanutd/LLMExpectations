@@ -8,31 +8,31 @@ from SurveyExecutionTools.surveyExecutionHelpers import saveExperimentConfigurat
 from SurveyLogic.PromptBuilders.PromptBuilderFactory import PromptBuilderFactory
 from SurveyLogic.SurveyResultsSerialization.SurveySerializer import SurveySerializer
 from SurveyLogic.Surveyers.SurveyerFactory import SurveyerFactory
-from SurveyLogic.surveyHelpers import createAsyncSurveyRunner, extractDatesFromFile, copyPromptTemplatesToFolder
+from SurveyLogic.surveyHelpers import createAsyncSurveyRunner, extractDatesFromFile, copyPromptTemplatesToFolder, \
+    createSingleProfileBasedAsyncRunner
 from experimentsConfiguration import ExperimentsConfiguration
 
 promptLanguage = 'en'
 offsetDays = -6
 profilesFolder = Path('./data/Target profiles')
-profilesCount = 100
+logger = SimpleLogger()
+#profilesCount = 100
 
-#surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays, start_date=datetime.strptime('2014.01.01', '%Y.%m.%d'))
-surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays, start_date=datetime.strptime('2024.01.01', '%Y.%m.%d'), end_date=datetime.strptime('2025.01.01', '%Y.%m.%d'))
+surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays, start_date=datetime.strptime('2014.01.01', '%Y.%m.%d'))
+#surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays, start_date=datetime.strptime('2024.01.01', '%Y.%m.%d'), end_date=datetime.strptime('2025.01.01', '%Y.%m.%d'))
 #surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays)
 
 #surveyDates = getDatesRowWithMonthlyStep('2020.12.01', '2021.01.01')
 #surveyDates = getDatesRowWithWeeklyStep('2022.03.12', '2022.05.07')
 
-#models = ['datedgpt', 'chrono', 'pit']
-models = ['pit']
+models = ['datedgpt', 'chrono', 'pit']
+#models = ['pit']
 
-#experimentNamesTemplate = ['news_harddata', 'news_only', 'harddata_only']
-experimentNamesTemplate = ['news_only']
 cfgNewsAndData = ExperimentsConfiguration(
     useMarkerGoods=True,
     useEconomy=True,
-    useRegionalInflation=True,
     useInflation=True,
+    useRegionalInflation=True,
     useKeyRateIncrements=True,
     useNews=True,
     )
@@ -41,40 +41,41 @@ cfgNews = ExperimentsConfiguration(useNews=True)
 cfgData = ExperimentsConfiguration(
     useMarkerGoods=True,
     useEconomy=True,
-    useRegionalInflation=True,
     useInflation=True,
+    useRegionalInflation=True,
     useKeyRateIncrements=True,
     )
 
-#cfgs = [cfgNewsAndData, cfgNews, cfgData]
-cfgs = [cfgNews]
+cfgs = [
+    (cfgNewsAndData, 'news_harddata'),
+    (cfgNews, 'news_only'),
+    (cfgData, 'harddata_only')]
+
+periods = ['1 week', '1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '1 year']
 
 for j in range(len(models)):
     for i in range(len(cfgs)):
-        currentModel = models[j]
-        experimentUniqueName=f'local_{currentModel}_llm_emb_{experimentNamesTemplate[i]}_{offsetDays}d'
-        cfg = cfgs[i]
+        for k in range(len(periods)):
+            currentPeriod = periods[k]
+            currentModel = models[j]
+            experimentUniqueName=f'local_{currentModel}_llm_emb_{cfgs[i][1]}_{offsetDays}d_{currentPeriod}'
+            cfg = cfgs[i][0]
+            cfg.InflationExpectationsPeriod = currentPeriod
 
-        resultsFolder = Path('data/SurveyResults/')/experimentUniqueName
-        copyPromptTemplatesToFolder(Path('SurveyLogic/PromptBuilders/Prompts/'), resultsFolder / 'Prompts')
+            resultsFolder = Path('data/SurveyResults/')/experimentUniqueName
+            copyPromptTemplatesToFolder(Path('SurveyLogic/PromptBuilders/Prompts/'), resultsFolder / 'Prompts')
 
-        saveExperimentConfiguration(cfg, resultsFolder)
-        factory = PromptBuilderFactory(promptLanguage)
-        systemPromptBuilder, promptBuilder = factory.createCustomPromptBuilder(cfg)
-        logger = SimpleLogger()
+            saveExperimentConfiguration(cfg, resultsFolder)
+            factory = PromptBuilderFactory(promptLanguage)
+            systemPromptBuilder, promptBuilder = factory.createCustomPromptBuilder(cfg)
 
-        surveyerFactory = SurveyerFactory(logger)
+            surveyerFactory = SurveyerFactory(logger)
+            surveyer = surveyerFactory.createLocalLLMSurveyer(currentModel)
 
-        #surveyer = surveyerFactory.createDatedGPTSurveyer()
-        #surveyer = surveyerFactory.createChronoGPTSurveyer()
-        #surveyer = surveyerFactory.createPITSurveyer()
-        #surveyer = surveyerFactory.createStubSurveyer()
-        surveyer = surveyerFactory.createLocalLLMSurveyer(currentModel)
+            surveySerializer = SurveySerializer(resultsFolder)
 
-        surveySerializer = SurveySerializer(resultsFolder)
-
-        for surveyDate in surveyDates:
-            runner = createAsyncSurveyRunner(profilesFolder, systemPromptBuilder, promptBuilder, surveySerializer, surveyer, profilesCount,
-                                             logger)
-            surveyResults = asyncio.run(runner.RunSurvey(surveyDate))
-            surveySerializer.saveSurvey(surveyResults, surveyDate)
+            for surveyDate in surveyDates:
+                #runner = createAsyncSurveyRunner(profilesFolder, systemPromptBuilder, promptBuilder, surveySerializer, surveyer, profilesCount, logger)
+                runner = createSingleProfileBasedAsyncRunner(profilesFolder, systemPromptBuilder, promptBuilder, surveySerializer, surveyer, logger)
+                surveyResults = asyncio.run(runner.RunSurvey(surveyDate))
+                surveySerializer.saveSurvey(surveyResults, surveyDate)

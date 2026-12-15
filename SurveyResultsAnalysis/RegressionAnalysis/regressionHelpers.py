@@ -14,11 +14,15 @@ from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.Variab
     VariablesProviderFactory, getTotalNumberOfTokens
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.XGBoostLearner import XGBoostLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.XGBoostLearner_Optuna import XGBoostHyperparametersLearner
+from SurveyResultsAnalysis.RegressionAnalysis.statisticsHelpers import parsePeriodAhead
 from SurveyResultsAnalysis.helpers import load_pdtable, aggregate_survey, \
     load_pdtable_only_12m_expectations_from_localLLM
 
 
-def _load_one(rootFolder: Path, folder: str, name: str, cutoffDate: str):
+def _load_one(rootFolder: Path, singleSurvey, cutoffDate: str):
+    folder = singleSurvey[0]
+    name = singleSurvey[1]
+
     f = rootFolder / folder
 
     if 'QWEN' in name or 'LLama' in name or 'Gemma' in name:
@@ -28,14 +32,14 @@ def _load_one(rootFolder: Path, folder: str, name: str, cutoffDate: str):
 
     s = aggregate_survey(s)
     s.to_excel(f'survey_{name}.xlsx')
-    return name, s
+    return folder, s
 
 def loadSurveyResults(rootFolder: Path, surveyResults, cutoffDate: str, max_workers: int = 12):
     models = {}
     with ThreadPoolExecutor(max_workers=max_workers) as ex:
         futures = [
-            ex.submit(_load_one, rootFolder, folder, name, cutoffDate)
-            for folder, name in surveyResults
+            ex.submit(_load_one, rootFolder, singleSurvey, cutoffDate)
+            for singleSurvey in surveyResults
         ]
         for fut in as_completed(futures):
             name, s = fut.result()   # дождались — пишем в общий dict
@@ -81,7 +85,7 @@ def getLearner(isDelta: bool, isDummy: bool, featuresMatrix, learnerType: str, d
             p = int(datatype.replace('only_new_data (', '').replace(')', ''))
             variablesProvider = RegressionVariablesProvider(isDelta, p)
         else:
-            variablesProvider = getallHardAndLags(2, isDelta, featuresMatrix)
+            variablesProvider = getallHardAndLags(6, isDelta, featuresMatrix)
 
         if learnerType == 'XGBoost':
             learner = XGBoostLearner(isDummy)
@@ -154,6 +158,32 @@ def transformInputSurveys(averagingMode: bool, surveyResults, modellingResults, 
 
     for i in range(len(modellingResults)):
         key = modellingResults[i][1]
+        curSurvey = surveyResults[key]
+        currentSurveys.append(curSurvey)
+
+        if i%bucketSize == bucketSize - 1:
+            newKey = 'Avg_'+key
+            modellingResultsReturn.append(('', newKey))
+            surveyResultsReturn[newKey] = currentSurveys
+            currentSurveys = []
+
+    return surveyResultsReturn, modellingResultsReturn
+
+def transformInputSurveysForPeriodsAhead(isPeriodAheadMode: bool, surveyResults, modellingResults):
+    if not isPeriodAheadMode:
+        return surveyResults, modellingResults
+
+    modellingResultsReturn = []
+    surveyResultsReturn = {}
+    currentSurveys = []
+
+    for i in range(len(modellingResults)):
+        key = modellingResults[i][1]
+
+
+
+
+
         curSurvey = surveyResults[key]
         currentSurveys.append(curSurvey)
 

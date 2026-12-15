@@ -15,6 +15,7 @@ class ExperimentsConfiguration:
     useRegionalInflation: bool = False
     usePreviousInflationExpectations: bool = False
     useIndividualRLMSData: bool = False
+    InflationExpectationsPeriod: str = '1 year'
 
     def get_active_features(self) -> list:
         """Возвращает список активных фич"""
@@ -45,6 +46,7 @@ class ExperimentsConfiguration:
             features.append('previous_exp')
         if self.useMarkerGoods:
             features.append('marker_goods')
+        features.append(f'IE_period')
         return features
 
     def get_feature_names_en(self) -> list[str]:
@@ -62,7 +64,8 @@ class ExperimentsConfiguration:
             'state_exp': 'State Expenses',
             'individual_info': 'Individual Information',
             'previous_exp': 'Previous Inflation Expectations',
-            'marker_goods': 'Marker Goods'
+            'marker_goods': 'Marker Goods',
+            'IE_period': f'Inflation Expectations period = {self.InflationExpectationsPeriod}'
         }
         active = self.get_active_features()
         return [names_map[f] for f in active]
@@ -82,7 +85,8 @@ class ExperimentsConfiguration:
             'state_exp': 'StExp',
             'individual_info': 'IndInfo',
             'previous_exp': 'PrevInfExp',
-            'marker_goods': 'MGoods'
+            'marker_goods': 'MGoods',
+            'IE_period': f'IEPeriod({self.InflationExpectationsPeriod})'
         }
         active = self.get_active_features()
         if not active:

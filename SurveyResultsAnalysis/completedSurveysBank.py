@@ -54,3 +54,42 @@ completedSurveys = [
         ('local_chrono_llm_emb_news_only_-6d', 'Chrono 1.5b (news emb, 7d)'),
         ('local_pit_llm_emb_news_only_-6d', 'PITGPT 4b (news emb, 7d)'),
 ]
+
+def getModelName(name: str):
+        if name == 'pit':
+                return 'PITGPT 4b'
+        if name == 'chrono':
+                return 'Chrono 1.5b'
+        if name == 'datedgpt':
+                return 'DatedGPT 1.5b'
+        raise ValueError(f'Incorrect model type: {name}')
+
+def getPromptType(prompt: str):
+        if prompt == 'news_harddata':
+                return 'news + hard data emb'
+        if prompt == 'news_only':
+                return 'news emb'
+        if prompt == 'harddata_only':
+                return 'hard data emb'
+
+        raise ValueError(f'Incorrect prompt type: {prompt}')
+
+def readSurveysWithAheadPeriodQuestion():
+        #models = ['datedgpt', 'chrono', 'pit']
+        models = ['chrono']#, 'chrono', 'pit']
+        cfgs = ['news_harddata', 'news_only', 'harddata_only']
+        periods = ['1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '1 year']
+
+        result = []
+        for i in range(len(models)):
+            for j in range(len(cfgs)):
+                for k in range(len(periods)):
+                    currentModel = models[i]
+                    currentPeriod = periods[k]
+                    currentPromptType = cfgs[j]
+                    experimentUniqueName = f'local_{currentModel}_llm_emb_{currentPromptType}_-6d_{currentPeriod}'
+
+                    key = f'{getModelName(currentModel)} ({getPromptType(currentPromptType)}, 7d)'
+                    result.append((experimentUniqueName, key, currentPeriod))
+
+        return result

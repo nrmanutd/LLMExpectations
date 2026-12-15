@@ -49,3 +49,16 @@ def process_one_j(j, survey, surveyRegressionService: BaseSurveyRegressionServic
         adjRSquared=(tm.rsquared_adj - bm.rsquared_adj) if not isOOS else None,
     )
     return out
+
+def parsePeriodAhead(modelKey: str):
+    if '1 year' in modelKey:
+        return '1 year'
+
+    if '1 week' in modelKey:
+        return '1 week'
+
+    for i in range(1, 7):
+        if f'{i} month' in modelKey:
+            return '1 month' if i == 1 else f'{i} months'
+
+    return 'no period'

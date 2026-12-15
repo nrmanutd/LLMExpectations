@@ -197,7 +197,7 @@ class PromptBuilderFactory:
         systemPromptBuilder = SystemPromptBuilder(prompts.systemPrompt)
 
         if self.promptLanguage == 'en':
-            promptBuilder = EnglishPromptBuilder(promptBuilder)
-            systemPromptBuilder = EnglishPromptBuilder(systemPromptBuilder)
+            promptBuilder = EnglishPromptBuilder(promptBuilder, cfg.InflationExpectationsPeriod)
+            systemPromptBuilder = EnglishPromptBuilder(systemPromptBuilder, cfg.InflationExpectationsPeriod)
 
         return systemPromptBuilder, promptBuilder
