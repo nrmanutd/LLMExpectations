@@ -11,7 +11,7 @@ from SurveyResultsAnalysis.RegressionAnalysis.MultipleSurveyRegressionService im
 from SurveyResultsAnalysis.RegressionAnalysis.SurveyRegressionService import SurveyRegressionService
 from SurveyResultsAnalysis.RegressionAnalysis.regressionHelpers import loadSurveyResults, getLearner, \
     transformInputSurveys, transformInputSurveysForPeriodsAhead
-from SurveyResultsAnalysis.RegressionAnalysis.statisticsHelpers import process_one_j, parsePeriodAhead
+from SurveyResultsAnalysis.RegressionAnalysis.statisticsHelpers import process_one_j
 from SurveyResultsAnalysis.completedSurveysBank import completedSurveys, readSurveysWithAheadPeriodQuestion
 from SurveyResultsAnalysis.helpers import load_from_official_statistics, saveMatricesToExcel, getFeaturesDescriptions, \
     copy_sheet_into_target
@@ -51,8 +51,8 @@ diffCutoffs = ('Different cutoffs', {'QWEN 3.6': np.datetime64('2025-06-01'), 'Q
 #cutoff_dates = [eqCutoffs, diffCutoffs]
 cutoff_dates = [nonDates]
 
-stepsAheadMap = {'1 week': 1, '1 month': 2, '2 months': 3, '3 months': 4, '4 months': 5, '5 months': 6, '6 months': 7, '1 year': 13}
-nStepsAhead = [1, 2, 3, 4, 5, 6, 7, 13]
+stepsAheadMap = {'1 week': 1, '1 month': 2, '2 months': 3, '3 months': 4, '4 months': 5, '5 months': 6, '6 months': 7, '1 year': 13, '1.5 years': 19, '2 years': 25, '3 years': 37}
+nStepsAhead = [1, 2, 3, 4, 5, 6, 7, 13, 19, 25, 37]
 
 useDelta = [False]
 useOOS = [True]

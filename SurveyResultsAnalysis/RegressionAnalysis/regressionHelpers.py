@@ -1,20 +1,23 @@
-import pandas as pd
-from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
+
+import pandas as pd
 
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.ARLearner import ARLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.ARRidgeLearner import ARRidgeLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.ARXLearner import ARXLearner
-from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.AllVariablesProvider import AllVariablesProvider
-from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.CompositeVariablesProvider import CompositeVariablesProvider
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.ElasticNetLearner import ElasticNetLearner
-from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.RegressionVariablesProvider import RegressionVariablesProvider
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.RidgeLearner import RidgeLearner
+from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.AllVariablesProvider import \
+    AllVariablesProvider
+from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.CompositeVariablesProvider import \
+    CompositeVariablesProvider
+from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.RegressionVariablesProvider import \
+    RegressionVariablesProvider
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.VariablesProviderFactory import \
     VariablesProviderFactory, getTotalNumberOfTokens
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.XGBoostLearner import XGBoostLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.XGBoostLearner_Optuna import XGBoostHyperparametersLearner
-from SurveyResultsAnalysis.RegressionAnalysis.statisticsHelpers import parsePeriodAhead
 from SurveyResultsAnalysis.helpers import load_pdtable, aggregate_survey, \
     load_pdtable_only_12m_expectations_from_localLLM
 
@@ -158,32 +161,6 @@ def transformInputSurveys(averagingMode: bool, surveyResults, modellingResults, 
 
     for i in range(len(modellingResults)):
         key = modellingResults[i][1]
-        curSurvey = surveyResults[key]
-        currentSurveys.append(curSurvey)
-
-        if i%bucketSize == bucketSize - 1:
-            newKey = 'Avg_'+key
-            modellingResultsReturn.append(('', newKey))
-            surveyResultsReturn[newKey] = currentSurveys
-            currentSurveys = []
-
-    return surveyResultsReturn, modellingResultsReturn
-
-def transformInputSurveysForPeriodsAhead(isPeriodAheadMode: bool, surveyResults, modellingResults):
-    if not isPeriodAheadMode:
-        return surveyResults, modellingResults
-
-    modellingResultsReturn = []
-    surveyResultsReturn = {}
-    currentSurveys = []
-
-    for i in range(len(modellingResults)):
-        key = modellingResults[i][1]
-
-
-
-
-
         curSurvey = surveyResults[key]
         currentSurveys.append(curSurvey)
 
