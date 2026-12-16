@@ -29,7 +29,7 @@ def process_one_j(j, survey, surveyRegressionService: BaseSurveyRegressionServic
     if len(e_llm) < 10:
         return None  # сигнал «пропустить»
 
-    fr = ForecastRobustness(e_llm, e_base)
+    fr = ForecastRobustness(e_llm, e_base, horizon=curNMonth)
     loo_results, loo = fr.leave_one_out_gain()
     cw = fr.clark_west_test()
     db = fr.diebold_mariano_test()

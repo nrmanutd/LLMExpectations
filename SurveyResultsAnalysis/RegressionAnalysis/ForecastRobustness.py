@@ -1,260 +1,116 @@
+"""Парное сравнение ежемесячных OOS-прогнозов на общий горизонт.
+
+r = ForecastRobustness(e_llm, e_base, horizon=nMonth)
+dm = r.diebold_mariano_test()                 # Bartlett, L=h-1, HLN, t(T-1)
+cw = r.clark_west_test()                      # Bartlett, L=h-1, N(0,1)
+dm_old = r.diebold_mariano_test(hac_lags=3, hln=False)
+Оба ряда: actual - forecast, одна точка в месяц, одинаковый факт.
+Для XGBoost p-values приближённые; CW — дополнительная диагностика.
+"""
 import numpy as np
 import pandas as pd
 from scipy import stats
-import statsmodels.api as sm
+
+
+def _integer(value, name, lower):
+    if (isinstance(value, (bool, np.bool_))
+            or not isinstance(value, (int, np.integer)) or value < lower):
+        raise ValueError(f"{name} должен быть целым >= {lower}")
+    return int(value)
 
 
 class ForecastRobustness:
-    """
-    Robustness-анализ OOS forecast errors двух вложенных моделей.
-
-    Parameters
-    ----------
-    e_llm : pd.Series
-        OOS ошибки модели с LLM:
-        actual - predicted_llm
-
-    e_base : pd.Series
-        OOS ошибки baseline:
-        actual - predicted_base
-    """
-
-    def __init__(self, e_llm: pd.Series, e_base: pd.Series):
-
-        errors = pd.concat(
-            [
-                e_llm.rename("llm"),
-                e_base.rename("base")
-            ],
-            axis=1
-        ).dropna()
-
-        if len(errors) < 10:
-            raise ValueError(
-                f"Слишком мало совместных наблюдений = {len(errors)}"
-            )
-
+    def __init__(self, e_llm: pd.Series, e_base: pd.Series, *, horizon: int):
+        self.horizon = _integer(horizon, "horizon", 1)
+        if not e_llm.index.is_unique or not e_base.index.is_unique:
+            raise ValueError("Индекс каждой серии должен быть уникальным.")
+        # Не допускаем незаметного изменения окна оценки.
+        if not e_llm.index.sort_values().equals(e_base.index.sort_values()):
+            raise ValueError("Разные даты OOS. Согласуйте периоды обеих моделей явно.")
+        errors = pd.concat([e_llm.rename("llm"), e_base.rename("base")],
+                           axis=1).sort_index().astype(float)
+        if len(errors) < 10 or not np.isfinite(errors.to_numpy()).all():
+            raise ValueError("Требуется >= 10 пар конечных ошибок без пропусков.")
+        idx = errors.index
+        if isinstance(idx, pd.PeriodIndex):
+            months = idx.asfreq("M").asi8
+        elif pd.api.types.is_integer_dtype(idx.dtype):
+            # Целочисленный индекс допустим, только если один шаг = один месяц.
+            months = idx.to_numpy(dtype=np.int64)
+        else:
+            dates = pd.DatetimeIndex(pd.to_datetime(idx, errors="raise"))
+            if dates.hasnans or not dates.is_monotonic_increasing:
+                raise ValueError("Передайте даты как корректный DatetimeIndex.")
+            months = dates.tz_localize(None).to_period("M").asi8
+        if idx.hasnans or not np.all(np.diff(months) == 1):
+            raise ValueError("Нужна одна пара ошибок в месяц, без пропущенных месяцев.")
         self.errors = errors
-        self.e_llm = errors["llm"]
-        self.e_base = errors["base"]
+        self.e_llm, self.e_base = errors["llm"], errors["base"]
 
-    def print_robustness_report(
-            self,
-            block_size=4,
-            n_boot=10_000,
-            confidence_level=0.95,
-            hac_lags=3
-    ):
-        """
-        Запускает robustness-тесты и выводит компактный отчет.
-
-        Дополнительно считает Pearson correlation между
-        OOS-ошибками baseline и модели с LLM.
-        """
-
-        loo_results, loo = self.leave_one_out_gain()
-
-        _, boot = self.block_bootstrap_gain(
-            block_size=block_size,
-            n_boot=n_boot,
-            confidence_level=confidence_level
-        )
-
-        cw = self.clark_west_test(
-            hac_lags=hac_lags
-        )
-
-        # ---------------------------------------------------------
-        # Correlation between forecast errors
-        # ---------------------------------------------------------
-
-        error_corr, error_corr_pvalue = stats.pearsonr(
-            self.e_base.to_numpy(),
-            self.e_llm.to_numpy()
-        )
-
-        # Наиболее влиятельное наблюдение:
-        # после его исключения gain минимален
-        influential_date = loo_results["gain"].idxmin()
-
-        influential_gain = loo_results.loc[
-            influential_date,
-            "gain_percent"
-        ]
-
-        # Насколько полный gain уменьшается
-        # после исключения наиболее влиятельной точки
-        if abs(loo["full_gain"]) > 1e-12:
-            impact_share = (
-                                   loo["full_gain"] - loo["loo_min"]
-                           ) / loo["full_gain"]
+    def _test(self, kind, hac_lags, hln):
+        n, h = len(self.errors), self.horizon
+        L = h - 1 if hac_lags is None else _integer(hac_lags, "hac_lags", 0)
+        b, a = self.e_base.to_numpy(), self.e_llm.to_numpy()
+        with np.errstate(over="raise", invalid="raise"):
+            d = b**2 - a**2
+            if kind == "cw":
+                d = d + (a - b)**2
+        scale = float(np.max(np.abs(d))) or 1.0
+        z = d / scale
+        mean = float(z.mean())
+        residual = z - mean
+        factor = np.nan if hln else 1.0
+        se = raw = stat = p1 = p2 = np.nan
+        # Если ряд едва длиннее горизонта, p-values очень ненадёжны.
+        # T/h — описание длины окна, НЕ эффективное число наблюдений.
+        if n <= h:
+            status = "insufficient_oos_for_horizon"
+        elif L >= n:
+            raise ValueError("hac_lags должен быть меньше числа OOS-наблюдений.")
+        elif np.ptp(z) <= 32 * np.finfo(float).eps:
+            status = "degenerate_loss_differential"
         else:
-            impact_share = np.nan
-
-        print("=" * 65)
-        print("OOS FORECAST ROBUSTNESS REPORT")
-        print("=" * 65)
-
-        # ---------------------------------------------------------
-        # 1. Full-sample gain
-        # ---------------------------------------------------------
-
-        print("\n1. FULL-SAMPLE FORECAST GAIN")
-        print("-" * 65)
-
-        print(
-            f"LLM reduction in SSE: "
-            f"{loo['full_gain_percent']:.2f}%"
-        )
-
-        # ---------------------------------------------------------
-        # 2. Error correlation
-        # ---------------------------------------------------------
-
-        print("\n2. CORRELATION OF OOS FORECAST ERRORS")
-        print("-" * 65)
-
-        print(
-            f"corr(e_base, e_llm):     "
-            f"{error_corr:.4f}"
-        )
-
-        print(
-            f"Pearson p-value:         "
-            f"{error_corr_pvalue:.4g}"
-        )
-
-        # ---------------------------------------------------------
-        # 3. Leave-one-out
-        # ---------------------------------------------------------
-
-        print("\n3. LEAVE-ONE-OUT SENSITIVITY")
-        print("-" * 65)
-
-        print(
-            f"Mean LOO gain:          "
-            f"{loo['loo_mean'] * 100:.2f}%"
-        )
-
-        print(
-            f"Median LOO gain:        "
-            f"{loo['loo_median'] * 100:.2f}%"
-        )
-
-        print(
-            f"Minimum LOO gain:       "
-            f"{loo['loo_min_percent']:.2f}%"
-        )
-
-        print(
-            f"Maximum LOO gain:       "
-            f"{loo['loo_max_percent']:.2f}%"
-        )
-
-        print(
-            f"Positive in all LOO:    "
-            f"{loo['share_positive']:.2%}"
-        )
-
-        print(
-            f"\nMost influential date:  "
-            f"{influential_date}"
-        )
-
-        print(
-            f"Gain without this date: "
-            f"{influential_gain:.2f}%"
-        )
-
-        print(
-            f"Share of full gain associated "
-            f"with this observation: "
-            f"{impact_share:.2%}"
-        )
-
-        # ---------------------------------------------------------
-        # 4. Bootstrap
-        # ---------------------------------------------------------
-
-        print("\n4. MOVING-BLOCK BOOTSTRAP")
-        print("-" * 65)
-
-        print(
-            f"Block size:             "
-            f"{boot['block_size']}"
-        )
-
-        print(
-            f"Bootstrap replications: "
-            f"{boot['n_boot']:,}"
-        )
-
-        print(
-            f"Bootstrap mean gain:    "
-            f"{boot['bootstrap_mean'] * 100:.2f}%"
-        )
-
-        print(
-            f"Bootstrap median gain:  "
-            f"{boot['bootstrap_median'] * 100:.2f}%"
-        )
-
-        print(
-            f"95% CI:                 "
-            f"[{boot['ci_lower_percent']:.2f}%, "
-            f"{boot['ci_upper_percent']:.2f}%]"
-        )
-
-        print(
-            f"P(gain <= 0):           "
-            f"{boot['prob_gain_le_zero']:.3f}"
-        )
-
-        # ---------------------------------------------------------
-        # 5. Clark-West
-        # ---------------------------------------------------------
-
-        print("\n5. CLARK-WEST TEST")
-        print("-" * 65)
-
-        print(
-            f"CW statistic:           "
-            f"{cw['cw_statistic']:.3f}"
-        )
-
-        print(
-            f"One-sided p-value:      "
-            f"{cw['p_value_one_sided']:.4f}"
-        )
-
-        if cw["p_value_one_sided"] < 0.01:
-            significance = "significant at 1%"
-        elif cw["p_value_one_sided"] < 0.05:
-            significance = "significant at 5%"
-        elif cw["p_value_one_sided"] < 0.10:
-            significance = "significant at 10%"
-        else:
-            significance = "not statistically significant"
-
-        print(
-            f"Result:                 "
-            f"{significance}"
-        )
-
-        print("\n" + "=" * 65)
-
+            # Bartlett HAC для среднего, без дополнительной поправки n/(n-1).
+            # Эквивалентно OLS на константе, use_correction=False.
+            lrv = residual @ residual
+            for k in range(1, L + 1):
+                lrv += 2 * (1 - k / (L + 1)) * (residual[k:] @ residual[:-k])
+            if not np.isfinite(lrv) or lrv <= 0:
+                status = "invalid_hac_variance"
+            else:
+                se_z = np.sqrt(lrv) / n
+                se = float(se_z * scale)
+                raw = float(mean / se_z)
+                if hln:
+                    # HLN использует горизонт h, а не L+1 при ручном выборе L.
+                    factor = float(np.sqrt((n - h) * (n - h + 1)) / n)
+                stat = raw * factor
+                ref = stats.t(df=n - 1) if hln else stats.norm
+                p1 = float(ref.sf(stat))
+                p2 = float(2 * ref.sf(abs(stat)))
+                status = "ok"
+        mean_key = "dm_mean_loss_difference" if kind == "dm" else "cw_mean_adjusted_gain"
         return {
-            "error_correlation": error_corr,
-            "error_correlation_pvalue": error_corr_pvalue,
-            "loo_results": loo_results,
-            "loo_summary": loo,
-            "bootstrap_summary": boot,
-            "clark_west": cw
+            mean_key: mean * scale, f"{kind}_standard_error": se,
+            f"{kind}_statistic": stat, "statistic_unadjusted": raw,
+            "p_value_one_sided": p1, "p_value_two_sided": p2,
+            "hac_lags": L, "horizon": h, "n_obs": n, "n_over_h": n / h,
+            "hln": hln, "hln_factor": factor, "status": status,
+            "significant_10pct": bool(p1 < .10),
+            "significant_5pct": bool(p1 < .05),
+            "significant_1pct": bool(p1 < .01),
         }
 
-    # ---------------------------------------------------------
-    # 1. Leave-one-out sensitivity
-    # ---------------------------------------------------------
+    def diebold_mariano_test(self, hac_lags=None, *, hln=True):
+        """H1: E[e_base² - e_llm²] > 0. Флаги односторонние.
+        dm_standard_error — SE до поправки HLN. При hln=False — нормальное
+        приближение. При T<=h тест не выдаёт p-value.
+        """
+        return self._test("dm", hac_lags, hln)
+
+    def clark_west_test(self, hac_lags=None):
+        """H1: E[e_base² - e_llm² + (e_llm-e_base)²] > 0. Без HLN."""
+        return self._test("cw", hac_lags, False)
 
     def leave_one_out_gain(self):
         """
@@ -274,6 +130,8 @@ class ForecastRobustness:
             Основные статистики устойчивости.
         """
 
+        if not np.any(self.e_base):
+            raise ValueError("SSE базы равна нулю.")
         full_gain = (
             1
             - np.sum(self.e_llm ** 2)
@@ -289,7 +147,7 @@ class ForecastRobustness:
             sse_llm = np.sum(reduced["llm"] ** 2)
             sse_base = np.sum(reduced["base"] ** 2)
 
-            gain = 1 - sse_llm / sse_base
+            gain = 1 - sse_llm / sse_base if sse_base > 0 else np.nan
 
             results.append({
                 "excluded": idx,
@@ -344,8 +202,7 @@ class ForecastRobustness:
         Parameters
         ----------
         block_size : int
-            Длина временного блока.
-            Для месячных данных разумно попробовать 3-6.
+            Длина временного блока. Проверьте чувствительность к выбору блока.
 
         n_boot : int
             Количество bootstrap-итераций.
@@ -362,6 +219,10 @@ class ForecastRobustness:
         summary : dict
         """
 
+        block_size = _integer(block_size, "block_size", 1)
+        n_boot = _integer(n_boot, "n_boot", 1)
+        if not 0 < confidence_level < 1 or not np.any(self.e_base):
+            raise ValueError("Проверьте confidence_level и ненулевую SSE базы.")
         rng = np.random.default_rng(random_state)
 
         data = self.errors[["llm", "base"]].to_numpy()
@@ -413,6 +274,8 @@ class ForecastRobustness:
             sse_llm = np.sum(e_llm_boot ** 2)
             sse_base = np.sum(e_base_boot ** 2)
 
+            if sse_base == 0:
+                raise ValueError("Нулевая SSE базы в бутстрэп-выборке.")
             bootstrap_gains[b] = (
                 1 - sse_llm / sse_base
             )
@@ -429,8 +292,7 @@ class ForecastRobustness:
             1 - alpha / 2
         )
 
-        # bootstrap probability того,
-        # что LLM не лучше baseline
+        # Описательная доля репликаций, не p-value под H0.
         prob_nonpositive = np.mean(
             bootstrap_gains <= 0
         )
@@ -463,187 +325,47 @@ class ForecastRobustness:
 
         return bootstrap_gains, summary
 
-    # ---------------------------------------------------------
-    # 3. Clark-West test
-    # ---------------------------------------------------------
-
-    def clark_west_test(
-        self,
-        hac_lags=3
-    ):
+    def print_robustness_report(self, block_size=None, n_boot=10_000,
+                                confidence_level=.95, hac_lags=None, *, hln=True):
+        """Сводка. LOO и MBB сохраняют исходную метрику SSE gain.
+        Интервал RMSE получен монотонным преобразованием границ SSE gain.
+        Длина блока по умолчанию max(4,h) — ориентир, а не оптимум.
         """
-        Clark-West test для сравнения nested OOS forecasts.
-
-        H0:
-            модель с LLM не улучшает прогноз.
-
-        H1:
-            модель с LLM улучшает прогноз.
-
-        Тест ОДНОСТОРОННИЙ.
-
-        Используется HAC / Newey-West standard error.
-
-        Важно:
-        forecast difference можно восстановить только из ошибок:
-
-            yhat_base - yhat_llm
-                = e_llm - e_base
-
-        Clark-West adjusted differential:
-
-            f_t =
-                e_base^2
-                - e_llm^2
-                + (yhat_base - yhat_llm)^2
-
-        Returns
-        -------
-        dict
-        """
-
-        e_base = self.e_base.to_numpy()
-        e_llm = self.e_llm.to_numpy()
-
-        # yhat_base - yhat_llm
-        forecast_diff = e_llm - e_base
-
-        # Clark-West adjusted loss differential
-        cw_diff = (
-            e_base ** 2
-            - e_llm ** 2
-            + forecast_diff ** 2
-        )
-
-        # regression cw_diff on constant
-        X = np.ones((len(cw_diff), 1))
-
-        model = sm.OLS(
-            cw_diff,
-            X
-        ).fit(
-            cov_type="HAC",
-            cov_kwds={
-                "maxlags": hac_lags
-            }
-        )
-
-        mean_diff = model.params[0]
-        se = model.bse[0]
-        statistic = mean_diff / se
-
-        # Clark-West — one-sided test:
-        # H1: mean adjusted differential > 0
-        p_value = 1 - stats.norm.cdf(
-            statistic
-        )
-
-        result = {
-            "cw_mean_adjusted_gain":
-                mean_diff,
-
-            "cw_statistic":
-                statistic,
-
-            "p_value_one_sided":
-                p_value,
-
-            "hac_lags":
-                hac_lags,
-
-            "n_obs":
-                len(cw_diff),
-
-            "significant_10pct":
-                p_value < 0.10,
-
-            "significant_5pct":
-                p_value < 0.05,
-
-            "significant_1pct":
-                p_value < 0.01
-        }
-
-        #print(result)
-
-        return result
-
-    def diebold_mariano_test(self, hac_lags=3):
-        """
-        Asymptotic Diebold-Mariano test with squared-error loss.
-
-        d_t = e_base_t**2 - e_llm_t**2 (no Clark-West adjustment).
-        Positive statistic means smaller MSE for the LLM forecast.
-        One-sided H1: E[d_t] > 0; two-sided H1: E[d_t] != 0.
-
-        OLS on a constant, HAC/Newey-West (Bartlett), normal reference
-        distribution; no HAC small-sample or Harvey-Leybourne-Newbold
-        correction. This matches the HAC convention of clark_west_test.
-
-        hac_lags counts retained OOS observations, NOT days or the horizon.
-        Inputs must have a unique, chronologically increasing index.
-        Verify regular spacing after alignment/dropna: HAC treats adjacent
-        retained rows as adjacent periods, even if dates are missing.
-        Short samples and nested models require additional care; HAC alone
-        does not ensure valid inference for every forecasting procedure.
-
-        significant_* flags refer to the ONE-SIDED alternative (LLM better).
-        Constant loss differentials yield NaN statistic/p-values and an
-        explicit status, rather than an unsupported significance claim.
-        """
-        n = len(self.errors)
-        if (isinstance(hac_lags, (bool, np.bool_))
-                or not isinstance(hac_lags, (int, np.integer))
-                or not 0 <= hac_lags < n):
-            raise ValueError("hac_lags must be an integer: 0 <= hac_lags < n_obs.")
-        if not self.errors.index.is_unique:
-            raise ValueError("DM requires a unique observation index.")
-        if not self.errors.index.is_monotonic_increasing:
-            raise ValueError("Sort inputs chronologically before constructing the class.")
-        e_base = self.e_base.to_numpy(dtype=float)
-        e_llm = self.e_llm.to_numpy(dtype=float)
-        if not (np.isfinite(e_base).all() and np.isfinite(e_llm).all()):
-            raise ValueError("Forecast errors must be finite.")
-        with np.errstate(over="ignore", invalid="ignore"):
-            loss_diff = e_base ** 2 - e_llm ** 2
-        if not np.isfinite(loss_diff).all():
-            raise ValueError("Squared-error differential overflowed; rescale errors.")
-
-        # Scale internally for stability; the statistic is scale invariant.
-        scale = float(np.max(np.abs(loss_diff)))
-        normalized = loss_diff / scale if scale > 0 else loss_diff
-        mean_diff = float(np.mean(normalized)) * scale
-        statistic = p_one = p_two = se = np.nan
-        status = "degenerate_loss_differential"
-        if np.ptp(normalized) > 32 * np.finfo(float).eps:
-            model = sm.OLS(normalized, np.ones((n, 1))).fit(
-                cov_type="HAC",
-                cov_kwds={
-                    "maxlags": int(hac_lags),
-                    "kernel": "bartlett",
-                    "use_correction": False,
-                },
-                use_t=False,
-            )
-            se_normalized = float(model.bse[0])
-            if np.isfinite(se_normalized) and se_normalized > 0:
-                se = se_normalized * scale
-                statistic = float(model.params[0] / se_normalized)
-                p_one = float(stats.norm.sf(statistic))
-                p_two = float(2 * stats.norm.sf(abs(statistic)))
-                status = "ok"
-            else:
-                status = "invalid_hac_variance"
+        dm = self.diebold_mariano_test(hac_lags, hln=hln)
+        cw = self.clark_west_test(hac_lags)
+        rows, loo = self.leave_one_out_gain()
+        n, h = len(rows), self.horizon
+        if block_size is None:
+            block_size = max(4, h)
+        boot = None
+        if block_size < n:
+            _, boot = self.block_bootstrap_gain(block_size, n_boot, confidence_level)
+            boot["rmse_ci_percent"] = tuple(
+                100 * (1 - np.sqrt(1 - boot[k])) for k in ("ci_lower", "ci_upper"))
+        if self.e_base.nunique() > 1 and self.e_llm.nunique() > 1:
+            corr, corr_p = stats.pearsonr(self.e_base, self.e_llm)
+        else:
+            corr = corr_p = np.nan
+        rmse_gain = 1 - np.sqrt(1 - loo["full_gain"])
+        rows["rmse_gain_percent"] = 100 * (1 - np.sqrt(1 - rows["gain"]))
+        print(f"OOS: T={n}, h={h}, T/h={n/h:.2f}, HAC lags={dm['hac_lags']}")
+        print(f"RMSE gain: {rmse_gain:.2%} | SSE gain: {loo['full_gain']:.2%}")
+        print(f"Error correlation: {corr:.3f}")
+        print(f"LOO: positive SSE gain in {loo['share_positive']:.1%} of omissions")
+        print(f"LOO minimum RMSE gain: {rows['rmse_gain_percent'].min():.2f}%")
+        if boot is not None:
+            left, right = boot["rmse_ci_percent"]
+            print(f"MBB, block={block_size}, {confidence_level:.1%} RMSE gain CI: "
+                  f"[{left:.2f}%, {right:.2f}%]")
+        else:
+            print("MBB skipped: block_size >= T")
+        for label, key, test in [("DM-HLN" if hln else "DM", "dm", dm), ("CW", "cw", cw)]:
+            print(f"{label}: {test[key + '_statistic']:.4g}, "
+                  f"p(one-sided)={test['p_value_one_sided']:.4g}, "
+                  f"p(two-sided)={test['p_value_two_sided']:.4g}, {test['status']}")
         return {
-            "dm_mean_loss_difference": mean_diff,
-            "dm_standard_error": se,
-            "dm_statistic": statistic,
-            "p_value_one_sided": p_one,
-            "p_value_two_sided": p_two,
-            "hac_lags": int(hac_lags),
-            "n_obs": n,
-            "significant_10pct": bool(p_one < 0.10),
-            "significant_5pct": bool(p_one < 0.05),
-            "significant_1pct": bool(p_one < 0.01),
-            "status": status,
+            "rmse_gain": rmse_gain, "error_correlation": corr,
+            "error_correlation_pvalue": corr_p,  # обычный Pearson, не HAC
+            "loo_results": rows, "loo_summary": loo, "bootstrap_summary": boot,
+            "clark_west": cw, "diebold_mariano": dm,
         }
