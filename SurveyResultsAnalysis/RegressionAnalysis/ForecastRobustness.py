@@ -7,6 +7,7 @@ dm_old = r.diebold_mariano_test(hac_lags=3, hln=False)
 Оба ряда: actual - forecast, одна точка в месяц, одинаковый факт.
 Для XGBoost p-values приближённые; CW — дополнительная диагностика.
 """
+import warnings
 import numpy as np
 import pandas as pd
 from scipy import stats
@@ -19,8 +20,47 @@ def _integer(value, name, lower):
     return int(value)
 
 
+def _periods(idx):
+    """Возвращает номера месячных периодов и подписи в порядке исходных строк."""
+    if isinstance(idx, pd.PeriodIndex):
+        m = idx.asfreq("M")
+    elif pd.api.types.is_integer_dtype(idx.dtype):
+        x = idx.to_numpy(dtype=np.int64)
+        # Для YYYYMM и YYYYMMDD декабрь и январь идут подряд.
+        if np.all((x >= 100001) & (x <= 999912)):
+            m = pd.to_datetime(x.astype(str), format="%Y%m").to_period("M")
+        elif np.all((x >= 10000101) & (x <= 99991231)):
+            m = pd.to_datetime(x.astype(str), format="%Y%m%d").to_period("M")
+        else:
+            return x, x.astype(str)
+    else:
+        if pd.api.types.is_numeric_dtype(idx.dtype):
+            raise TypeError("Используйте DatetimeIndex, PeriodIndex или целые номера месяцев.")
+        text = idx.astype(str)
+        fmt = None
+        for pattern, spec in [(r"\d{1,2}\.\d{1,2}\.\d{4}", "%d.%m.%Y"),
+                              (r"\d{6}", "%Y%m"), (r"\d{8}", "%Y%m%d")]:
+            if text.str.fullmatch(pattern).all():
+                fmt = spec
+                break
+        dt = pd.DatetimeIndex(pd.to_datetime(idx, format=fmt, errors="raise"))
+        if dt.hasnans:
+            raise ValueError("В индексе обнаружены пропущенные даты.")
+        m = dt.tz_localize(None).to_period("M")
+    return m.asi8, m.astype(str)
+
+
 class ForecastRobustness:
-    def __init__(self, e_llm: pd.Series, e_base: pd.Series, *, horizon: int):
+    """Ошибки выравниваются по исходным датам, не по номеру строки.
+
+    При нерегулярном месячном календаре RMSE и LOO доступны, статистические
+    тесты и MBB возвращают NaN. Если даты полевых работ не совпадают с
+    месяцами наблюдений, передайте periods=pd.Series(..., index=исходные_даты).
+    Значения periods — фактические месяцы соответствующих волн (Period[M]).
+    Не восстанавливайте пропущенные волны простым перенумерованием.
+    """
+    def __init__(self, e_llm: pd.Series, e_base: pd.Series, *, horizon: int,
+                 periods: pd.Series | None = None, strict_calendar=False):
         self.horizon = _integer(horizon, "horizon", 1)
         if not e_llm.index.is_unique or not e_base.index.is_unique:
             raise ValueError("Индекс каждой серии должен быть уникальным.")
@@ -32,18 +72,37 @@ class ForecastRobustness:
         if len(errors) < 10 or not np.isfinite(errors.to_numpy()).all():
             raise ValueError("Требуется >= 10 пар конечных ошибок без пропусков.")
         idx = errors.index
-        if isinstance(idx, pd.PeriodIndex):
-            months = idx.asfreq("M").asi8
-        elif pd.api.types.is_integer_dtype(idx.dtype):
-            # Целочисленный индекс допустим, только если один шаг = один месяц.
-            months = idx.to_numpy(dtype=np.int64)
-        else:
-            dates = pd.DatetimeIndex(pd.to_datetime(idx, errors="raise"))
-            if dates.hasnans or not dates.is_monotonic_increasing:
-                raise ValueError("Передайте даты как корректный DatetimeIndex.")
-            months = dates.tz_localize(None).to_period("M").asi8
-        if idx.hasnans or not np.all(np.diff(months) == 1):
-            raise ValueError("Нужна одна пара ошибок в месяц, без пропущенных месяцев.")
+        if idx.hasnans:
+            raise ValueError("Индекс ошибок содержит пропуски (NaT/NaN).")
+        key = idx
+        if periods is not None:
+            if not isinstance(periods, pd.Series) or not periods.index.is_unique:
+                raise ValueError("periods: нужна Series с уникальным индексом исходных дат.")
+            key = pd.Index(periods.reindex(idx))
+            if key.hasnans:
+                raise ValueError("Не всем датам ошибок соответствует период в periods.")
+        months, labels = _periods(key)
+        # Строковые даты DD.MM.YYYY могут идти не по календарю после sort_index.
+        if periods is None and (np.diff(months) < 0).any():
+            order = np.argsort(months, kind="stable")
+            errors = errors.iloc[order]
+            idx = errors.index
+            months, labels = months[order], labels[order]
+        problems = []
+        for j in np.flatnonzero(np.diff(months) != 1):
+            step = int(months[j+1]) - int(months[j])
+            reason = ("две даты в одном месяце" if step == 0 else
+                      "нарушен порядок периодов" if step < 0 else
+                      f"пропущено месяцев: {step-1}")
+            problems.append(f"{idx[j]} [{labels[j]}] -> {idx[j+1]} [{labels[j+1]}]: {reason}")
+        self.calendar_issues = tuple(problems)
+        if problems:
+            msg = (f"h={self.horizon}, T={len(errors)}. Нерегулярный индекс OOS: "
+                   + "; ".join(problems)
+                   + ". RMSE и LOO доступны. DM, CW и блочный bootstrap пропущены.")
+            if strict_calendar:
+                raise ValueError(msg)
+            warnings.warn(msg, RuntimeWarning, stacklevel=2)
         self.errors = errors
         self.e_llm, self.e_base = errors["llm"], errors["base"]
 
@@ -63,7 +122,9 @@ class ForecastRobustness:
         se = raw = stat = p1 = p2 = np.nan
         # Если ряд едва длиннее горизонта, p-values очень ненадёжны.
         # T/h — описание длины окна, НЕ эффективное число наблюдений.
-        if n <= h:
+        if self.calendar_issues:
+            status = "irregular_calendar"
+        elif n <= h:
             status = "insufficient_oos_for_horizon"
         elif L >= n:
             raise ValueError("hac_lags должен быть меньше числа OOS-наблюдений.")
@@ -95,6 +156,7 @@ class ForecastRobustness:
             f"{kind}_statistic": stat, "statistic_unadjusted": raw,
             "p_value_one_sided": p1, "p_value_two_sided": p2,
             "hac_lags": L, "horizon": h, "n_obs": n, "n_over_h": n / h,
+            "calendar_issues": self.calendar_issues,
             "hln": hln, "hln_factor": factor, "status": status,
             "significant_10pct": bool(p1 < .10),
             "significant_5pct": bool(p1 < .05),
@@ -229,6 +291,15 @@ class ForecastRobustness:
 
         n = len(data)
 
+        if self.calendar_issues:
+            actual = 1 - np.sum(data[:, 0] ** 2) / np.sum(data[:, 1] ** 2)
+            unavailable = dict.fromkeys(
+                ("bootstrap_mean", "bootstrap_median", "ci_lower", "ci_upper",
+                 "ci_lower_percent", "ci_upper_percent", "prob_gain_le_zero"), np.nan)
+            return np.full(n_boot, np.nan), dict(
+                unavailable, original_gain=actual, original_gain_percent=100 * actual,
+                block_size=block_size, n_boot=0, status="irregular_calendar",
+                calendar_issues=self.calendar_issues)
         if block_size >= n:
             raise ValueError(
                 "block_size должен быть меньше длины ряда."
@@ -338,7 +409,7 @@ class ForecastRobustness:
         if block_size is None:
             block_size = max(4, h)
         boot = None
-        if block_size < n:
+        if block_size < n and not self.calendar_issues:
             _, boot = self.block_bootstrap_gain(block_size, n_boot, confidence_level)
             boot["rmse_ci_percent"] = tuple(
                 100 * (1 - np.sqrt(1 - boot[k])) for k in ("ci_lower", "ci_upper"))
@@ -358,7 +429,7 @@ class ForecastRobustness:
             print(f"MBB, block={block_size}, {confidence_level:.1%} RMSE gain CI: "
                   f"[{left:.2f}%, {right:.2f}%]")
         else:
-            print("MBB skipped: block_size >= T")
+            print("MBB skipped: irregular calendar" if self.calendar_issues else "MBB skipped: block_size >= T")
         for label, key, test in [("DM-HLN" if hln else "DM", "dm", dm), ("CW", "cw", cw)]:
             print(f"{label}: {test[key + '_statistic']:.4g}, "
                   f"p(one-sided)={test['p_value_one_sided']:.4g}, "
