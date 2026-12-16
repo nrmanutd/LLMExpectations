@@ -65,13 +65,34 @@ class SurveyRegressionService(BaseSurveyRegressionService):
 
         return ay, ap, model, dates_list
 
-    def _fit_oos_iteration(self, learner, x, y, i):
+    def _fit_oos_iteration(self, learner, x, y, i, nCurMonth):
         """
-        Обучение и прогнозирование для одной точки OOS.
+        Обучение и прогнозирование для одной точки OOS
+        с учетом доступности целевой переменной.
         """
 
-        x_train = x[:i]
-        y_train = y[:i]
+        if nCurMonth < 1:
+            raise ValueError(
+                f"Некорректный горизонт прогнозирования: {nCurMonth}"
+            )
+
+        if not 0 <= i < len(x) or i >= len(y):
+            raise IndexError(
+                f"Индекс i={i} выходит за пределы массива"
+            )
+
+        # Исключаем наблюдения, для которых целевая переменная
+        # еще неизвестна на момент формирования прогноза
+        train_end = i - nCurMonth + 1
+
+        if train_end <= 0:
+            raise ValueError(
+                f"Недостаточно данных для обучения: "
+                f"i={i}, nCurMonth={nCurMonth}"
+            )
+
+        x_train = x[:train_end]
+        y_train = y[:train_end]
 
         x_test = x[i:i + 1]
 
@@ -116,6 +137,12 @@ class SurveyRegressionService(BaseSurveyRegressionService):
                 f'cutoff date {cutoff_date} среди дат {dates}'
             )
 
+        # Минимальный размер обучающей выборки
+        min_train_size = 30
+
+        # Учитываем горизонт прогнозирования
+        start_n = max(start_n, min_train_size + nMonth - 1)
+
         if total_n <= start_n:
             raise ValueError(
                 f"Недостаточно данных: total_n={total_n}, "
@@ -132,7 +159,7 @@ class SurveyRegressionService(BaseSurveyRegressionService):
                 inner_max_num_threads=1
         ):
             results = Parallel(return_as="generator_unordered")(
-                delayed(self._fit_oos_iteration)(learner, x, y, i)
+                delayed(self._fit_oos_iteration)(learner, x, y, i, nMonth)
                 for i in range(start_n, total_n)
             )
 
