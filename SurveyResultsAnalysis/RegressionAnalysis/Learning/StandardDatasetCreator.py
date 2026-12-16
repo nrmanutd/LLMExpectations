@@ -1,391 +1,281 @@
-import time
+"""Direct forecasts. The input survey must be the one generated for nMonth."""
+from collections import Counter
+from functools import lru_cache
+import warnings
 
-import pandas as pd
 import numpy as np
+import pandas as pd
 
 from Configuration import configuration
-from SurveyLogic.PromptBuilders.StatisticsProviders.BaseCurrencyProvider import BaseCurrencyProvider
-from SurveyLogic.PromptBuilders.StatisticsProviders.BaseInflationExpectationsProvider import \
-    BaseInflationExpectationsProvider
-from SurveyLogic.PromptBuilders.StatisticsProviders.BaseKeyRateProvider import BaseKeyRateProvider
-from SurveyLogic.PromptBuilders.StatisticsProviders.InflationProviderLogic.BaseInflationProvider import \
-    BaseInflationProvider
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.BaseDatasetCreator import BaseDatasetCreator
 
 
+def _month(value):
+    if isinstance(value, pd.Period):
+        return value.asfreq("M")
+    return pd.Timestamp(value).to_period("M")
+
+
+def _by_date(data, label):
+    obj = data.copy(deep=False)
+    obj.index = pd.DatetimeIndex(obj.index)
+    if obj.index.hasnans or not obj.index.is_unique or obj.index.tz is not None:
+        raise ValueError(f"{label}: нужны уникальные локальные даты без NaT и timezone")
+    return obj.sort_index()
+
+
+def _releases(values, name):
+    if values is None:
+        return None
+    out = {}
+    for key, value in values.items():
+        m, d = _month(key), pd.Timestamp(value)
+        if pd.isna(m) or pd.isna(d) or m in out or d.tz is not None:
+            raise ValueError(f"{name}: некорректная или повторная запись {key}")
+        if name == "CPI" and d < (m + 1).start_time:
+            raise ValueError(f"CPI {m}: дата публикации раньше конца месяца")
+        out[m] = d
+    return out
+
+
 class StandardDatasetCreator(BaseDatasetCreator):
-    def __init__(self, inflationExpectations, inflationProvider: BaseInflationProvider, usdrubRateProvider: BaseCurrencyProvider, keyRateProvider: BaseKeyRateProvider, inflationExpectationsProvider: BaseInflationExpectationsProvider, embeddings, targetVariable: str, isDelta: bool, isDummy: bool, datesToExclude = None, datesToInclude = None):
-        self.embeddings = embeddings
-        self.usdrubRateProvider = usdrubRateProvider
+    """Одна строка на дату прогноза D. h=nMonth-1 в календарных месяцах.
+
+    IE — уровень ожиданий в волне t+h; CPI — накопленный рост за t+1..t+h.
+    t — месяц завершения волны (по умолчанию D+7 дней). Для нестандартных
+    дат задайте survey['wave_month'] и/или inflationExpectations['wave_month'].
+    cpiReleaseDates и ieReleaseDates: dict/Series {месяц: момент доступности}.
+    Без календаря используется приближение — начало следующего месяца.
+    """
+    def __init__(self, inflationExpectations, inflationProvider, usdrubRateProvider,
+                 keyRateProvider, inflationExpectationsProvider, embeddings,
+                 targetVariable: str, isDelta: bool, isDummy: bool,
+                 datesToExclude=None, datesToInclude=None, *,
+                 cpiReleaseDates=None, ieReleaseDates=None, cpiLastMonth=None,
+                 surveyLeadDays=7, requireReleaseDates=False):
+        self.inflationExpectations = _by_date(inflationExpectations, "IE")
         self.inflationProvider = inflationProvider
-        self.inflationExpectationsProvider = inflationExpectationsProvider
-
-        self.datesToInclude = (np.datetime64('1900-01-01'),
-                               np.datetime64('2100-01-01')) if datesToInclude is None else datesToInclude
-        self.datesToExclude = (np.datetime64('2100-01-01'),
-                               np.datetime64('2100-01-01')) if datesToExclude is None else datesToExclude
-        self.isDummy = isDummy
-        self.targetVariable = targetVariable
-        self.inflationExpectations = inflationExpectations
-        self.isDelta = isDelta
-
+        self.usdrubRateProvider = usdrubRateProvider
         self.keyRateProvider = keyRateProvider
+        self.inflationExpectationsProvider = inflationExpectationsProvider
+        self.embeddings = embeddings
+        self.targetVariable, self.isDelta, self.isDummy = targetVariable, isDelta, isDummy
+        if targetVariable not in ("IE", "CPI") or (isDelta and targetVariable != "IE"):
+            raise ValueError("Поддерживаются IE level/delta и CPI level.")
+        self.datesToInclude = self._bounds(datesToInclude)
+        self.datesToExclude = self._bounds(datesToExclude)
+        self.surveyLeadDays = surveyLeadDays
+        self.requireReleaseDates = requireReleaseDates
+        self.releases = {"CPI": _releases(cpiReleaseDates, "CPI"),
+                         "IE": _releases(ieReleaseDates, "IE")}
+        self.cpiLastMonth = None if cpiLastMonth is None else _month(cpiLastMonth)
+        self.last_diagnostics = {}
+
+    @staticmethod
+    def _bounds(pair):
+        return None if pair is None else tuple(pd.Timestamp(v) for v in pair)
+
+    def _available(self, kind, period):
+        calendar = self.releases[kind]
+        if calendar is None:
+            if self.requireReleaseDates:
+                raise ValueError(f"Нужен календарь публикаций {kind}")
+            return (period + 1).start_time
+        if period not in calendar:
+            raise ValueError(f"Нет даты публикации {kind} за {period}")
+        return calendar[period]
+
+    def _latest(self, kind, t, origin, ie):
+        # Не берём факт текущей волны. В случае задержки не склеиваем
+        # несмежные месяцы: начало отсчёта сдвигается для всего блока.
+        calendar = self.releases[kind]
+        if calendar is None:
+            return min(t - 1, _month(origin) - 1)
+        eligible = [m for m, stamp in calendar.items() if m < t and stamp <= origin]
+        if not eligible:
+            return None
+        result = max(eligible)
+        # Не подменяем неизвестную дату публикации более старым месяцем.
+        for m in pd.period_range(result + 1, t - 1, freq="M"):
+            if kind != "IE" or np.isfinite(ie.get(m, np.nan)):
+                self._available(kind, m)
+        if kind == "IE" and not np.isfinite(ie.get(t-1, np.nan)):
+            return None
+        return result
+
+    @staticmethod
+    def _waves(data, days):
+        if "wave_month" in data:
+            periods = pd.PeriodIndex([_month(m) for m in data["wave_month"]], freq="M")
+        else:
+            periods = (data.index + pd.Timedelta(days=days)).to_period("M")
+        if periods.hasnans or not periods.is_unique or not periods.is_monotonic_increasing:
+            raise ValueError("Проверьте соответствие волн: задайте столбец wave_month явно.")
+        return periods
 
     def getDataset(self, survey, variables: list[str], nMonth: int = 1):
-        if self.isDelta:
-            return self._createDeltasDataset(survey, variables, nMonth)
-        else:
-            return self._createDataset(survey, variables, nMonth)
-
-    def _createDataset(self, survey, variables, nMonth):
-        rows = []
-
+        if isinstance(nMonth, (bool, np.bool_)) or not isinstance(nMonth, (int, np.integer)) or nMonth < 1:
+            raise ValueError("nMonth — положительное целое")
+        h = int(nMonth) - 1
+        kind = self.targetVariable
+        if kind == "CPI" and h == 0:
+            raise ValueError("CPI: для одного полного месяца используйте nMonth=2.")
+        variables = list(dict.fromkeys(variables))
+        names = set(variables)
+        if names.intersection({"D", "Y", "YT", "origin_month", "target_month",
+                               "target_available_date", "lag_month", "horizon_months"}):
+            raise ValueError("Служебные поля или таргет попали в регрессоры.")
         df = self.inflationExpectations
+        ie_periods = self._waves(df, 0)
+        ie = dict(zip(ie_periods, df["expected_inflation"].astype(float)))
+        survey = _by_date(survey, "survey")
+        waves = self._waves(survey, self.surveyLeadDays)
+        by_wave = dict(zip(waves, survey.index))
+        need_cpi = kind == "CPI" or bool(names.intersection({"X21","X22","X23","X24"}))
+        need_ie = kind == "IE" or "X51" in names
+        needed = (["CPI"] if need_cpi else []) + (["IE"] if need_ie else [])
+        missing = [k for k in needed if self.releases[k] is None]
+        if missing:
+            msg = ("Нет календаря " + ", ".join(missing)
+                   + ": доступность условно с 1-го числа следующего месяца; это не проверка real-time.")
+            if self.requireReleaseDates:
+                raise ValueError(msg)
+            warnings.warn(msg, RuntimeWarning, stacklevel=2)
+        limit = self.cpiLastMonth
+        if kind == "CPI" and limit is None:
+            # Совместимая правая граница старой выборки. Внутри ряда календарь
+            # CPI никак не зависит от пропусков опроса. Для иной границы задайте явно.
+            limit = max(self.releases["CPI"]) if self.releases["CPI"] else max(ie_periods) - 1
 
-        for i in range(nMonth, len(df)):
-            prev_date = df.index[i - nMonth]
-            current_date = df.index[i]
-            #df.to_excel('df.xlsx')
-            #print(f'df: {len(df)}, i = {i}, nMonth = {nMonth}, survey = {len(survey)}, idx = {i - nMonth + 1}')
-            #print(survey)
+        @lru_cache(None)
+        def annual(end, length):
+            # Старый провайдер читает length месяцев ПЕРЕД переданной датой.
+            val = self.inflationProvider.getAverageCommonYearInflationLastNMonth(
+                (end + 1).start_time, length)
+            return np.nan if val is None else float(val)
 
-            llm_survey_date = survey.index[i - nMonth + 1]
+        def metric(d):
+            if "exp_median" not in survey or d is None:
+                return np.nan
+            val = survey.at[d, "exp_median"]
+            return np.nan if pd.isna(val) else float(val)
 
-            #CPI as target variable
-            if self.targetVariable == 'CPI':
-                if i + 1 < len(df):
-                    next_current_date = df.index[i + 1]
-                    current_inflation = self.inflationProvider.getAverageCommonYearInflationLastNMonth(next_current_date, nMonth - 1)
-                    current_value = (current_inflation + 1) ** ((nMonth - 1) / 12) - 1
-                    prevValues = np.full(6, np.nan)
-                    pIdx = i - nMonth + 1
-
-                    for k in range(6):
-                        if pIdx >= 0:
-                            sDate = survey.index[pIdx]
-                            prevValues[k] = self.inflationProvider.getAverageCommonYearInflationLastNMonth(sDate, 1)
-                        pIdx -= 1
-
-                    dummyValue = self._getDummy(next_current_date)
-                else:
+        rows, skipped = [], Counter()
+        emb_cols = [(v, int(v[6:])) for v in variables if v.startswith("X_emb_")]
+        for d, t in zip(survey.index, waves):
+            if ((self.datesToInclude and not self.datesToInclude[0] <= d <= self.datesToInclude[1])
+                    or (self.datesToExclude and self.datesToExclude[0] <= d < self.datesToExclude[1])):
+                skipped["date_filter"] += 1
+                continue
+            end = t + h
+            if kind == "IE":
+                if not np.isfinite(ie.get(end, np.nan)):
+                    skipped["no_IE_target"] += 1
                     continue
-            elif self.targetVariable == 'IE':
-                #IE as target variable
-                current_value = df['expected_inflation'].iloc[i]/100
-                pIdx = i - nMonth
-                prevValues = np.full(6, np.nan)
-                for k in range(6):
-                    if pIdx >= 0:
-                        prevValues[k] = df['expected_inflation'].iloc[pIdx] / 100
-                    pIdx -= 1
-
-                dummyValue = self._getDummy(current_date)
+                y = ie[end] / 100
+                available = self._available("IE", end)
             else:
-                raise ValueError(f'Unknown target variable name: {self.targetVariable}')
-
-            Y = current_value
-            X3 = survey['exp_median'].iloc[i - nMonth + 1]
-            X7 = dummyValue
-
-            additionalVariables = self._getVariables(set(variables), llm_survey_date)
-
-            if Y is None or np.all(np.isnan(prevValues)) or X3 is None or X7 is None:
-                print(f'Skipping...{current_date} because of none: {Y}, {prevValues}, {X3}, {X7}')
-                continue
-
-            if self.datesToExclude[0] <= llm_survey_date < self.datesToExclude[1]:
-                #print(f'Excluding...{current_date}')
-                continue
-
-            if llm_survey_date < self.datesToInclude[0] or llm_survey_date > self.datesToInclude[1]:
-                #print(f'Excluding...{current_date}')
-                continue
-
-            if self._calcDifference(current_date, prev_date) > nMonth:
-                #print(f'Skipping date {current_date} because of prev date = {prev_date} is older for {nMonth} month')
-                continue
-
-            row = {
-                'Y': Y,
-                'X3': X3,
-                'X7': X7,
-                'D': llm_survey_date,
-                'YT': 0
-            }
-            for k in range(len(prevValues)):
-                row[f'X0{k + 1}'] = prevValues[k]
-
-            for v in additionalVariables:
-                row[v[0]] = v[1]
-
-            rows.append(row)
-
-        regression_df = pd.DataFrame(rows)
-
-        regression_df.to_excel('regression_df.xlsx')
-        return regression_df
-
-    def _createDeltasDataset(self, survey, variables, nMonth):
-        rows = []
-        df = self.inflationExpectations
-
-        for i in range(2*nMonth, len(df)):
-            prev_date = df.index[i - nMonth]
-            current_date = df.index[i]
-            llm_survey_date = survey.index[i - nMonth + 1]
-
-            prev_prev_value = df['expected_inflation'].iloc[i - 2*nMonth]
-            prev_value = df['expected_inflation'].iloc[i - nMonth]
-            current_value = df['expected_inflation'].iloc[i]
-
-            Y = current_value - prev_value
-            X1 = prev_value
-            X3 = survey['exp_median'].iloc[i - nMonth + 1] - survey['exp_median'].iloc[i - 2*nMonth + 1]
-            X5 = prev_value - prev_prev_value
-            X7 = self._getDummy(current_date)
-            YT = prev_value
-
-            additionalVariables = self._getVariables(set(variables), llm_survey_date)
-
-            if self.datesToExclude[0] <= llm_survey_date < self.datesToExclude[1]:
-                #print(f'Excluding...{current_date}')
-                continue
-
-            if llm_survey_date < self.datesToInclude[0] or llm_survey_date > self.datesToInclude[1]:
-                #print(f'Excluding...{current_date}')
-                continue
-
-            if self._calcDifference(current_date, prev_date) > nMonth:
-                #print(f'Skipping date {current_date} because of prev date = {prev_date} is older for {nMonth} month')
-                continue
-
-            row = {
-                'Y': Y,
-                'X01': X1,
-                'X3': X3,
-                'X051': X5,
-                'X7': X7,
-                'D': llm_survey_date,
-                'YT': YT
-            }
-
-            for v in additionalVariables:
-                row[v[0]] = v[1]
-
-            rows.append(row)
-
-        regression_df = pd.DataFrame(rows)
-        return regression_df
-
-    def _getVariables(self, variables: set[str], surveyDate):
-        av = []
-
-        if 'X11' in variables:
-            av.append(('X11', self.usdrubRateProvider.getRateDifferenceByDaysOffset(surveyDate, 1)))
-
-        if 'X12' in variables:
-            av.append(('X12', self.usdrubRateProvider.getRateDifferenceByWeeksOffset(surveyDate, 1)))
-
-        if 'X13' in variables:
-            av.append(('X13', self.usdrubRateProvider.getRateDifferenceByWeeksOffset(surveyDate, 2)))
-
-        if 'X14' in variables:
-            av.append(('X14', self.usdrubRateProvider.getRateDifferenceByMonthOffset(surveyDate, 1)))
-
-        if 'X15' in variables:
-            av.append(('X15', self.usdrubRateProvider.getRateDifferenceByMonthOffset(surveyDate, 3)))
-
-        if 'X16' in variables:
-            av.append(('X16', self.usdrubRateProvider.getRateDifferenceByMonthOffset(surveyDate, 6)))
-
-        if 'X17' in variables:
-            av.append(('X17', self.usdrubRateProvider.getRateDifferenceByMonthOffset(surveyDate, 12)))
-
-        if 'X21' in variables:
-            av.append(('X21', self.inflationProvider.getAverageCommonYearInflationLastNMonth(surveyDate, 1)))
-
-        if 'X22' in variables:
-            av.append(('X22', self.inflationProvider.getAverageCommonYearInflationLastNMonth(surveyDate, 3)))
-
-        if 'X23' in variables:
-            av.append(('X23', self.inflationProvider.getAverageCommonYearInflationLastNMonth(surveyDate, 6)))
-
-        if 'X24' in variables:
-            av.append(('X24', self.inflationProvider.getAverageCommonYearInflationLastNMonth(surveyDate, 12)))
-
-        keyRates = self.keyRateProvider.getKeyRateIncrements(surveyDate, 3)
-        if 'X31' in variables and len(keyRates) >= 1:
-            av.append(('X31', keyRates[0]))
-
-        if 'X32' in variables and len(keyRates) >= 2:
-            av.append(('X32', keyRates[1]))
-
-        if 'X33' in variables and len(keyRates) >= 3:
-            av.append(('X33', keyRates[2]))
-
-        regularGoods = configuration.regularMarkerGoods
-
-        for weeks in (1, 2):
-            for i, good in enumerate(regularGoods):
-
-                v = f'X4{weeks}{i:2.0f}'
-
-                if v not in variables:
+                if end > limit:
+                    skipped["after_CPI_end"] += 1
                     continue
+                rate = annual(end, h)
+                if not np.isfinite(rate) or rate <= -1:
+                    skipped["no_CPI_target"] += 1
+                    continue
+                y = np.expm1(np.log1p(rate) * (h / 12))
+                available = max(self._available("CPI", t + k) for k in range(1, h + 1))
+            if available <= d:
+                raise ValueError(f"{d}: таргет {end} уже доступен. Проверьте индексы волн.")
+            cpi_last = self._latest("CPI", t, d, ie) if need_cpi else None
+            ie_last = self._latest("IE", t, d, ie) if need_ie else None
+            lag = cpi_last if kind == "CPI" else ie_last
+            if lag is None or (need_cpi and cpi_last is None) or (need_ie and ie_last is None):
+                skipped["no_published_lag"] += 1
+                continue
+            row = dict(D=d, origin_month=t, target_month=end, target_available_date=available,
+                       horizon_months=h, lag_month=lag, Y=y, YT=0., X3=metric(d),
+                       X7=int(self.isDummy and end == pd.Period("2022-03", "M")))
+            if self.isDelta:
+                # Исходная IE-delta спецификация в п.п., не в долях.
+                prev = t - 1
+                older = prev - int(nMonth)
+                if (lag != prev or not np.isfinite(ie.get(prev, np.nan))
+                        or not np.isfinite(ie.get(older, np.nan))
+                        or self._available("IE", older) > d):
+                    skipped["no_delta_history"] += 1
+                    continue
+                row.update(Y=ie[end]-ie[prev], YT=ie[prev], X01=ie[prev],
+                           X051=ie[prev]-ie[older], X3=metric(d)-metric(by_wave.get(t-int(nMonth))))
+            else:
+                valid = True
+                for k in range(6):
+                    col = f"X0{k+1}"
+                    if col not in names:
+                        continue
+                    month = lag - k
+                    val = annual(month, 1) if kind == "CPI" else ie.get(month, np.nan)/100
+                    if not np.isfinite(val) or self._available(kind, month) > d:
+                        valid = False
+                        break
+                    row[col] = val
+                if not valid:
+                    skipped["missing_requested_lag"] += 1
+                    continue
+            if "X3" in names and not np.isfinite(row["X3"]):
+                raise ValueError(f"{d}: нет значения X3. Согласуйте выборку базы и Survey.")
+            self._extras(row, names, d, cpi_last, ie_last, annual, emb_cols, ie)
+            unknown = names.difference(row)
+            if unknown:
+                raise KeyError(f"Неподдерживаемые признаки: {sorted(unknown)[:10]}")
+            rows.append(row)
+        self.last_diagnostics = dict(input_waves=len(survey), accepted=len(rows),
+                                     excluded=dict(skipped), assumed_calendars=missing)
+        if not rows:
+            raise ValueError(f"Нет доступных строк для h={h}: {self.last_diagnostics}")
+        return pd.DataFrame(rows)
 
-                value = (
-                    self.inflationProvider
-                    .getProductsCommonWeeklyInflationLastNWeeks(
-                        surveyDate,
-                        [good],
-                        weeks
-                    )[0]
-                )
-
-                av.append((v, value))
-
-        if 'X51' in variables:
-            av.append(('X51', self.inflationExpectationsProvider.getInflationExpectations(surveyDate)))
-
-        if len(self.embeddings) == 0:
-            return av
-
-        embeddingVariables = len(self.embeddings.iloc[0])
-        variablesNames = [f'X_emb_{x}' for x in range(embeddingVariables)]
-        row = self.embeddings[surveyDate]
-        for iv in range(len(variablesNames)):
-            v = variablesNames[iv]
-            if v in variables:
-                val = row[iv]
-                av.append((v, val))
-
-        return av
-
-    def _calcDifference(self, date1, date2):
-        monthDiff = (date1.year - date2.year) * 12 + date1.month - date2.month
-        return monthDiff
-
-    def _getInflation(self, date):
-        df = self.pastYearInflation
-        actualValue = None
-        actualValueDate = None
-
-        for i in range(len(df)):
-            current_date = df.index[i]
-            current_value = df['Значение'].iloc[i]
-
-            if current_date > date:
-                if actualValueDate is None:
-                    return None
-
-                month_diff = self._calcDifference(date, actualValueDate)
-                if month_diff > 1:
-                    return None
-                return actualValue
-
-            actualValue = current_value
-            actualValueDate = current_date
-
-        if actualValueDate is None:
-            return None
-
-        month_diff = self._calcDifference(date, actualValueDate)
-        if month_diff > 1:
-            return None
-        return actualValue
-
-    def _getInflationDelta(self, date):
-        df = self.pastYearInflation
-        actualValue = None
-        actualValueDate = None
-
-        for i in range(1, len(df)):
-            current_date = df.index[i]
-            prev_value = df['Значение'].iloc[i - 1]
-            current_value = df['Значение'].iloc[i]
-
-            if current_date > date:
-                if actualValueDate is None:
-                    return None
-
-                month_diff = self._calcDifference(date, actualValueDate)
-                if month_diff > 1:
-                    return None
-                return actualValue
-
-            actualValue = current_value - prev_value
-            actualValueDate = current_date
-
-        if actualValueDate is None:
-            return None
-
-        month_diff = self._calcDifference(date, actualValueDate)
-        if month_diff > 1:
-            return None
-        return actualValue
-
-    def _get_usdrub(self, target_date, positions_back=10):
-        """
-        Всегда берет дату из прошлого (или саму дату, если есть).
-        """
-        # Фильтруем только даты <= target_date
-        df = self.usdrubRate
-        past_dates = df.index[df.index <= target_date]
-
-        if len(past_dates) == 0:
-            return None  # нет данных в прошлом
-
-        # Берем самую позднюю дату из прошлого
-        found_date = past_dates[-1]
-        current_idx = df.index.get_loc(found_date)
-
-        past_idx = current_idx - positions_back
-
-        if past_idx < 0:
-            return None
-
-        current_value = df.iloc[current_idx, 1]
-        past_value = df.iloc[past_idx, 1]
-
-        return current_value/past_value - 1
-
-    def _get_values_by_position(self, df, current_date, positions_back=10):
-        """
-        Получает значения по позиции (не по дате).
-        """
-        # Находим позицию текущей даты
-        try:
-            current_idx = df.index.get_loc(current_date)
-        except KeyError:
-            # Если даты нет, ищем ближайшую
-            current_idx = df.index.get_indexer([current_date], method='nearest')[0]
-            current_date = df.index[current_idx]
-
-        # Получаем значение 10 позиций назад
-        past_idx = current_idx - positions_back
-
-        if past_idx < 0:
-            raise ValueError(f"Недостаточно данных: нужно {positions_back} позиций назад")
-
-        current_value = df.iloc[current_idx]
-        past_value = df.iloc[past_idx]
-        past_date = df.index[past_idx]
-
-        return {
-            'current_date': current_date,
-            'current_value': current_value,
-            'past_date': past_date,
-            'past_value': past_value,
-            'positions_back': positions_back
-        }
-
-    def _getDummy(self, ieSurveyDate):
-        if not self.isDummy:
-            return 0
-
-        dummyDate = pd.Timestamp('2022-03-11 00:00:00')
-
-        if ieSurveyDate == dummyDate:
-            return 1
-
-        return 0
+    def _extras(self, row, names, d, cpi_last, ie_last, annual, emb_cols, ie):
+        for key, unit, count in (("X11","Days",1),("X12","Weeks",1),("X13","Weeks",2),
+                                 ("X14","Month",1),("X15","Month",3),("X16","Month",6),
+                                 ("X17","Month",12)):
+            if key in names:
+                rate = getattr(self.usdrubRateProvider, f"getRateDifferenceBy{unit}Offset")
+                row[key] = rate(d, count)
+        for key, length in zip(("X21","X22","X23","X24"), (1,3,6,12)):
+            if key in names:
+                if any(self._available("CPI", cpi_last-k) > d for k in range(length)):
+                    raise ValueError(f"{d}: ещё не опубликован компонент {key}")
+                row[key] = annual(cpi_last, length)
+        if names.intersection({"X31","X32","X33"}):
+            rates = self.keyRateProvider.getKeyRateIncrements(d, 3)
+            for i, key in enumerate(("X31","X32","X33")):
+                if key in names:
+                    row[key] = rates[i] if i < len(rates) else np.nan
+        if any(v.startswith(("X41","X42")) for v in names):
+            for weeks in (1, 2):
+                for j, good in enumerate(configuration.regularMarkerGoods):
+                    # Сохраняем пробел в старых именах, например "X41 0".
+                    key = f"X4{weeks}{j:2.0f}"
+                    if key in names:
+                        row[key] = self.inflationProvider.getProductsCommonWeeklyInflationLastNWeeks(
+                            d, [good], weeks)[0]
+        if "X51" in names:
+            # При наличии явного календаря читаем именно доступную волну;
+            # без него оставляем исходный as-of провайдер.
+            if self.releases["IE"] is None:
+                row["X51"] = self.inflationExpectationsProvider.getInflationExpectations(d)
+            else:
+                row["X51"] = ie.get(ie_last, np.nan) / 100
+        if emb_cols:
+            emb = self.embeddings
+            if isinstance(emb, (pd.Series, pd.DataFrame)):
+                vector = emb.loc[d]
+            else:
+                vector = emb[d]
+            arr = np.asarray(vector, dtype=float)
+            if arr.ndim != 1 or not np.isfinite(arr).all():
+                raise ValueError(f"{d}: нужен один конечный вектор эмбеддингов")
+            for key, i in emb_cols:
+                if not 0 <= i < len(arr):
+                    raise ValueError(f"{d}: нет компоненты {key}, доступно {len(arr)}")
+                row[key] = arr[i]
