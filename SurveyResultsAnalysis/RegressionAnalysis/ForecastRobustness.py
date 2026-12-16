@@ -4,7 +4,8 @@ r = ForecastRobustness(e_llm, e_base, horizon=nMonth)
 dm = r.diebold_mariano_test()                 # Bartlett, L=h-1, HLN, t(T-1)
 cw = r.clark_west_test()                      # Bartlett, L=h-1, N(0,1)
 dm_old = r.diebold_mariano_test(hac_lags=3, hln=False)
-Оба ряда: actual - forecast, одна точка в месяц, одинаковый факт.
+Оба ряда: actual - forecast, одна пара на волну, одинаковый факт.
+Один шаг — одна следующая волна OOS, а не календарный месяц.
 Для XGBoost p-values приближённые; CW — дополнительная диагностика.
 """
 import warnings
@@ -51,13 +52,12 @@ def _periods(idx):
 
 
 class ForecastRobustness:
-    """Ошибки выравниваются по исходным датам, не по номеру строки.
-
-    При нерегулярном месячном календаре RMSE и LOO доступны, статистические
-    тесты и MBB возвращают NaN. Если даты полевых работ не совпадают с
-    месяцами наблюдений, передайте periods=pd.Series(..., index=исходные_даты).
-    Значения periods — фактические месяцы соответствующих волн (Period[M]).
-    Не восстанавливайте пропущенные волны простым перенумерованием.
+    """Парные ошибки выравниваются по исходным меткам, затем лаги считаются
+    по позиции в ряду. Два соседних наблюдения всегда отстоят на один шаг.
+    Реальные пропуски волн не заполняются. Исходные метки сохраняются для LOO.
+    Даты, периоды и числовые индексы сортируются хронологически, прочие
+    метки используют порядок e_llm. Для прежней проверки месячного календаря
+    явно передайте strict_calendar=True либо periods (Series месяцев волн).
     """
     def __init__(self, e_llm: pd.Series, e_base: pd.Series, *, horizon: int,
                  periods: pd.Series | None = None, strict_calendar=False):
@@ -68,12 +68,32 @@ class ForecastRobustness:
         if not e_llm.index.sort_values().equals(e_base.index.sort_values()):
             raise ValueError("Разные даты OOS. Согласуйте периоды обеих моделей явно.")
         errors = pd.concat([e_llm.rename("llm"), e_base.rename("base")],
-                           axis=1).sort_index().astype(float)
+                           axis=1).reindex(e_llm.index).astype(float)
         if len(errors) < 10 or not np.isfinite(errors.to_numpy()).all():
             raise ValueError("Требуется >= 10 пар конечных ошибок без пропусков.")
         idx = errors.index
         if idx.hasnans:
             raise ValueError("Индекс ошибок содержит пропуски (NaT/NaN).")
+        if isinstance(idx, (pd.DatetimeIndex, pd.PeriodIndex)) or pd.api.types.is_numeric_dtype(idx.dtype):
+            errors = errors.sort_index()
+        else:
+            # Для DD.MM.YYYY лексикографический порядок неверен.
+            text = idx.astype(str)
+            if text.str.fullmatch(r"\d{1,2}\.\d{1,2}\.\d{4}").all():
+                dates = pd.to_datetime(text, format="%d.%m.%Y")
+                errors = errors.iloc[dates.argsort(kind="stable")]
+            elif (text.str.fullmatch(r"\d{4}-\d{2}(-\d{2}([ T].*)?)?").all()
+                  or text.str.fullmatch(r"\d{6}|\d{8}").all()
+                  or pd.api.types.infer_dtype(idx) in ("date", "datetime")):
+                errors = errors.sort_index()
+        idx = errors.index
+        self.calendar_issues = ()
+        if strict_calendar or periods is not None:
+            self._check_calendar(idx, periods, strict_calendar)
+        self.errors = errors
+        self.e_llm, self.e_base = errors["llm"], errors["base"]
+
+    def _check_calendar(self, idx, periods, strict_calendar):
         key = idx
         if periods is not None:
             if not isinstance(periods, pd.Series) or not periods.index.is_unique:
@@ -82,12 +102,6 @@ class ForecastRobustness:
             if key.hasnans:
                 raise ValueError("Не всем датам ошибок соответствует период в periods.")
         months, labels = _periods(key)
-        # Строковые даты DD.MM.YYYY могут идти не по календарю после sort_index.
-        if periods is None and (np.diff(months) < 0).any():
-            order = np.argsort(months, kind="stable")
-            errors = errors.iloc[order]
-            idx = errors.index
-            months, labels = months[order], labels[order]
         problems = []
         for j in np.flatnonzero(np.diff(months) != 1):
             step = int(months[j+1]) - int(months[j])
@@ -97,14 +111,12 @@ class ForecastRobustness:
             problems.append(f"{idx[j]} [{labels[j]}] -> {idx[j+1]} [{labels[j+1]}]: {reason}")
         self.calendar_issues = tuple(problems)
         if problems:
-            msg = (f"h={self.horizon}, T={len(errors)}. Нерегулярный индекс OOS: "
+            msg = (f"h={self.horizon}, T={len(idx)}. Нерегулярный индекс OOS: "
                    + "; ".join(problems)
                    + ". RMSE и LOO доступны. DM, CW и блочный bootstrap пропущены.")
             if strict_calendar:
                 raise ValueError(msg)
             warnings.warn(msg, RuntimeWarning, stacklevel=2)
-        self.errors = errors
-        self.e_llm, self.e_base = errors["llm"], errors["base"]
 
     def _test(self, kind, hac_lags, hln):
         n, h = len(self.errors), self.horizon
