@@ -224,20 +224,25 @@ class StandardDatasetCreator(BaseDatasetCreator):
             av.append(('X33', keyRates[2]))
 
         regularGoods = configuration.regularMarkerGoods
-        v1w = [f'X41{i:2.0f}' for i in range(len(regularGoods))]
-        v2w = [f'X42{i:2.0f}' for i in range(len(regularGoods))]
 
-        for v in v1w:
-            if v in variables:
-                for i in range(len(regularGoods)):
-                    good = regularGoods[i]
-                    av.append((v, self.inflationProvider.getProductsCommonWeeklyInflationLastNWeeks(surveyDate, [good], 1)[0]))
+        for weeks in (1, 2):
+            for i, good in enumerate(regularGoods):
 
-        for v in v2w:
-            if v in variables:
-                for i in range(len(regularGoods)):
-                    good = regularGoods[i]
-                    av.append((v, self.inflationProvider.getProductsCommonWeeklyInflationLastNWeeks(surveyDate, [good], 2)[0]))
+                v = f'X4{weeks}{i:2.0f}'
+
+                if v not in variables:
+                    continue
+
+                value = (
+                    self.inflationProvider
+                    .getProductsCommonWeeklyInflationLastNWeeks(
+                        surveyDate,
+                        [good],
+                        weeks
+                    )[0]
+                )
+
+                av.append((v, value))
 
         if 'X51' in variables:
             av.append(('X51', self.inflationExpectationsProvider.getInflationExpectations(surveyDate)))
