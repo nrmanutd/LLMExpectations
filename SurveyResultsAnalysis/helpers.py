@@ -163,6 +163,9 @@ def load_pdtable_only_12m_expectations_from_localLLM(folder: Path, cutoffDate: s
             respond = load_respond_from_json(f'{work_folder}/{file}')
 
             expectedInflation = float(respond.expected_inflation_12m_pct_cat)
+            if respond.numeric_distribution is None:
+                print(f'{work_folder}/{file}: {respond.numeric_distribution}')
+
             rows.append({
                 'date': datetime.strptime(respond.target_date, "%d.%m.%Y"),
                 'expected_12m': expectedInflation,

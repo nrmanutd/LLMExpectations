@@ -232,6 +232,9 @@ class StandardDatasetCreator(BaseDatasetCreator):
                                      excluded=dict(skipped), assumed_calendars=missing)
         if not rows:
             raise ValueError(f"Нет доступных строк для h={h}: {self.last_diagnostics}")
+
+        result = pd.DataFrame(rows)
+        result.to_excel(f'regression_df_{nMonth}.xlsx')
         return pd.DataFrame(rows)
 
     def _extras(self, row, names, d, cpi_last, ie_last, annual, emb_cols, ie):

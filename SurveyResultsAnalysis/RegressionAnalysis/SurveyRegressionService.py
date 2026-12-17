@@ -1,6 +1,8 @@
 """Расширяющееся окно с проверкой времени публикации каждого таргета."""
 import numpy as np
 import pandas as pd
+import hashlib
+import pickle
 from joblib import Parallel, delayed, parallel_config
 
 from SurveyResultsAnalysis.RegressionAnalysis.BaseSurveyRegressionService import BaseSurveyRegressionService
@@ -123,24 +125,96 @@ class SurveyRegressionService(BaseSurveyRegressionService):
         yt = df.YT.to_numpy(dtype=float)[indices]
         actual = pd.Series(y[indices] + yt, index=dates, name="actual")
         forecast = pd.Series(np.asarray(pred).reshape(-1) + yt, index=dates, name="prediction")
+
         return actual, forecast, model, list(dates)
 
-    def fit_oos(self, survey, vars, useBaseLearner=False, cutoff_date=None, nMonth=1):
+    def fit_oos(self, survey, vars, useBaseLearner=False,
+                cutoff_date=None, nMonth=1):
+
         df, x, y, dummy = self._data(survey, vars, nMonth)
         jobs = self._plan(df, cutoff_date)
+
         if not jobs:
-            raise ValueError(f"Нет OOS для nMonth={nMonth}: "
-                             f"{self.last_oos_audit.status.value_counts().to_dict()}")
+            raise ValueError(
+                f"Нет OOS для nMonth={nMonth}: "
+                f"{self.last_oos_audit.status.value_counts().to_dict()}"
+            )
+
         learner = self.baseLearner if useBaseLearner else self.learner
+
+        # ================= ДИАГНОСТИКА =================
+        def fingerprint(arr):
+            arr = np.ascontiguousarray(arr)
+            return hashlib.sha256(arr.tobytes()).hexdigest()[:16]
+
+        def fingerprint_object(obj):
+            return hashlib.sha256(
+                pickle.dumps(obj, protocol=5)
+            ).hexdigest()[:16]
+
+        if useBaseLearner:
+            dates = df["D"].to_numpy(dtype="datetime64[ns]")
+            yt = df["YT"].to_numpy(dtype=float)
+            available = df["target_available_date"].to_numpy(
+                dtype="datetime64[ns]"
+            )
+
+            jobs_normalized = [
+                (int(i), tuple(map(int, train)))
+                for i, train in jobs
+            ]
+
+            print(
+                f"\n========== BASE nMonth={nMonth} ==========\n"
+                f"Columns:       {vars[0]}\n"
+                f"Shape:         {x.shape}\n"
+                f"Dummy index:   {dummy}\n"
+                f"Learner:       {type(learner).__name__}\n"
+                f"X:             {fingerprint(x)}\n"
+                f"X float32:     {fingerprint(x.astype(np.float32))}\n"
+                f"Y:             {fingerprint(y)}\n"
+                f"YT:            {fingerprint(yt)}\n"
+                f"Dates:         {fingerprint(dates)}\n"
+                f"Available:     {fingerprint(available)}\n"
+                f"Jobs:          {fingerprint_object(jobs_normalized)}\n"
+                f"OOS count:     {len(jobs)}\n"
+                f"==========================================",
+                flush=True
+            )
+        # ================================================
+
         pred = np.full(len(df), np.nan)
-        with parallel_config(backend="loky", n_jobs=self.n_jobs, inner_max_num_threads=1):
+
+        with parallel_config(
+                backend="loky",
+                n_jobs=self.n_jobs,
+                inner_max_num_threads=1
+        ):
             results = Parallel(return_as="generator_unordered")(
-                delayed(_one)(learner, x, y, train, i, dummy) for i, train in jobs)
+                delayed(_one)(learner, x, y, train, i, dummy)
+                for i, train in jobs
+            )
+
             for k, (i, value) in enumerate(results, 1):
                 pred[i] = value
+
                 if self.logger is not None:
-                    self.logger.logDebug(f"OOS progress: {k / len(jobs):.1%}")
+                    self.logger.logDebug(
+                        f"OOS progress: {k / len(jobs):.1%}"
+                    )
+
         test = np.array([i for i, _ in jobs], dtype=int)
+
+        # ============ ДИАГНОСТИКА ПРОГНОЗОВ ============
+        if useBaseLearner:
+            print(
+                f"BASE nMonth={nMonth} | "
+                f"Predictions: {fingerprint(pred[test])} | "
+                f"RMSE: {np.sqrt(np.mean((y[test] - pred[test]) ** 2)):.12f}",
+                flush=True
+            )
+        # ================================================
+
         return self._result(df, test, y, pred[test])
 
     def fit_oos_fixedsplit(self, survey, vars, train_share=0.8, nMonth=1, *,

@@ -18,8 +18,8 @@ profilesFolder = Path('./data/Target profiles')
 logger = SimpleLogger()
 #profilesCount = 100
 
-#surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays, start_date=datetime.strptime('2024.01.01', '%Y.%m.%d'))
-surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays, start_date=datetime.strptime('2021.07.01', '%Y.%m.%d'), end_date=datetime.strptime('2023.09.01', '%Y.%m.%d'))
+surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays, start_date=datetime.strptime('2024.01.01', '%Y.%m.%d'))
+#surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays, start_date=datetime.strptime('2021.07.01', '%Y.%m.%d'), end_date=datetime.strptime('2021.10.01', '%Y.%m.%d'))
 #surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays)
 
 #surveyDates = getDatesRowWithMonthlyStep('2020.12.01', '2021.01.01')
@@ -57,7 +57,7 @@ cfgs = [
 #periods = ['1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '1 year', '1.5 years', '2 years', '3 years']
 #periods = ['4 months', '5 months', '6 months', '1 year', '1.5 years', '2 years', '3 years']
 #periods = ['1.5 years', '2 years', '3 years']
-periods = ['1 month']
+periods = ['2 months']
 
 for j in range(len(models)):
     for i in range(len(cfgs)):
