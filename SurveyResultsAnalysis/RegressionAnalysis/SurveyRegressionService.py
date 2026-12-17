@@ -173,11 +173,15 @@ class SurveyRegressionService(BaseSurveyRegressionService):
                 f"X:             {fingerprint(x)}\n"
                 f"X float32:     {fingerprint(x.astype(np.float32))}\n"
                 f"Y:             {fingerprint(y)}\n"
+                f"Y float32:     {fingerprint(y.astype(np.float32))}\n"
+                f"Y round 10:    {fingerprint(np.round(y, 10))}\n"
+                f"Y round 6:     {fingerprint(np.round(y, 6))}\n"
                 f"YT:            {fingerprint(yt)}\n"
                 f"Dates:         {fingerprint(dates)}\n"
                 f"Available:     {fingerprint(available)}\n"
                 f"Jobs:          {fingerprint_object(jobs_normalized)}\n"
                 f"OOS count:     {len(jobs)}\n"
+                
                 f"==========================================",
                 flush=True
             )
