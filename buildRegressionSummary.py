@@ -168,7 +168,7 @@ for i_learner in range(len(learnersNames)):
                                                 keyRateProvider,
                                                 inflationExpectationsProvider, embeddings, distributions,
                                                 targetVariable="CPI", isDelta=isDelta, isDummy=isDummy,
-                                                cpiMode="month_start", cpiLastMonth="2026-10",
+                                                cpiMode="month_start", cpiLastMonth="2026-09",
                                             )
 
                                         surveyRegressionService = SurveyRegressionService(dataSetCreator, learner, baseLearner, logger)
