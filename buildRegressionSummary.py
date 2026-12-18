@@ -6,6 +6,7 @@ from joblib import Parallel, delayed
 from Configuration import configuration
 from Logging.SimpleLogger import SimpleLogger
 from SurveyLogic.PromptBuilders.PromptBuilderFactory import PromptBuilderFactory
+from SurveyResultsAnalysis.RegressionAnalysis.CPIBridgeRegressionService import CPIBridgeRegressionService
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.StandardDatasetCreator import StandardDatasetCreator
 from SurveyResultsAnalysis.RegressionAnalysis.MultipleSurveyRegressionService import MultipleSurveyRegressionService
 from SurveyResultsAnalysis.RegressionAnalysis.SurveyRegressionService import SurveyRegressionService
@@ -30,8 +31,8 @@ bucketSize = 3
 #idx = [6, 31, 30, 36, 32, 33, 34, 35]
 #idx = [-x + len(modellingResults) - 1 for x in range(9)]
 
-#data_type = 'hard_data'
-data_type = 'only_new_data (2)'
+data_type = 'hard_data'
+#data_type = 'only_new_data (2)'
 
 featuresDescriptionPath = Path('data/LLMSurveys_Configurations_harddata.xlsx')
 
@@ -52,7 +53,8 @@ diffCutoffs = ('Different cutoffs', {'QWEN 3.6': np.datetime64('2025-06-01'), 'Q
 cutoff_dates = [nonDates]
 
 stepsAheadMap = {'1 week': 1, '1 month': 2, '2 months': 3, '3 months': 4, '4 months': 5, '5 months': 6, '6 months': 7, '1 year': 13, '1.5 years': 19, '2 years': 25, '3 years': 37}
-nStepsAhead = [1, 2, 3, 4, 5, 6, 7, 13, 19, 25, 37]
+#nStepsAhead = [1, 2, 3, 4, 5, 6, 7, 13, 19, 25, 37]
+nStepsAhead = [2, 4, 7, 13, 19, 25]
 
 useDelta = [False]
 useOOS = [True]
@@ -161,6 +163,18 @@ for i_learner in range(len(learnersNames)):
                                         if averagingMode:
                                             surveyRegressionService = MultipleSurveyRegressionService(
                                                 surveyRegressionService)
+
+                                        if var == 'CPI':
+                                            surveyRegressionService = CPIBridgeRegressionService(dataSetCreator,
+                                                                                                        learner,
+                                                                                                        baseLearner,
+                                                                                                        logger,
+                                                                                                        filteringDates=datesToExclude,
+                                                                                                        n_jobs=-1,
+                                                                                                        mom_model="ar",
+                                                                                                        mom_lags=2,
+                                                                                                        max_missing=None
+                                                                                                    )
 
                                         forecastingVariables = forecastingVariablesProvider.getBaseVariables(modelKey)
                                         baseVariables = variablesProvider.getBaseVariables(modelKey)
