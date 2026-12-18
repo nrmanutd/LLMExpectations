@@ -76,9 +76,9 @@ def getPromptType(prompt: str):
 
 def readSurveysWithAheadPeriodQuestion():
         #models = ['datedgpt', 'chrono', 'pit']
-        models = ['datedgpt']#, 'chrono', 'pit']
-        cfgs = ['news_harddata']#, 'news_only', 'harddata_only']
-        periods = ['1 month']#, '2 months', '3 months', '4 months', '5 months', '6 months', '1 year', '1.5 years', '2 years', '3 years']
+        models = ['datedgpt', 'chrono', 'pit']
+        cfgs = ['news_harddata', 'news_only', 'harddata_only']
+        periods = ['1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '1 year', '1.5 years', '2 years', '3 years']
 
         result = []
         for i in range(len(models)):

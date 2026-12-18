@@ -41,7 +41,7 @@ featuresDescriptionPath = Path('data/LLMSurveys_Configurations_harddata.xlsx')
 #featuresDescriptionPath = Path('data/LLMSurveys_Configurations.xlsx')
 #idx = range(len(modellingResults))
 
-forecasting_data_types = ['survey', 'embeddings']#|survey|embeddings|survey_embeddings
+forecasting_data_types = ['distributions']#|survey|embeddings|survey_embeddings|distributions
 
 #modellingResults = [modellingResults[x] for x in idx]
 
@@ -53,8 +53,8 @@ diffCutoffs = ('Different cutoffs', {'QWEN 3.6': np.datetime64('2025-06-01'), 'Q
 cutoff_dates = [nonDates]
 
 stepsAheadMap = {'1 week': 1, '1 month': 2, '2 months': 3, '3 months': 4, '4 months': 5, '5 months': 6, '6 months': 7, '1 year': 13, '1.5 years': 19, '2 years': 25, '3 years': 37}
-#nStepsAhead = [1, 2, 3, 4, 5, 6, 7, 13, 19, 25, 37]
-nStepsAhead = [2, 4, 7, 13, 19, 25]
+nStepsAhead = [1, 2, 3, 4, 5, 6, 7, 13, 19, 25, 37]
+#nStepsAhead = [2, 4, 7, 13, 19, 25]
 
 useDelta = [False]
 useOOS = [True]
@@ -151,11 +151,12 @@ for i_learner in range(len(learnersNames)):
 
                                         survey = surveyResults[modelFolder]
                                         embeddings = survey['embedding_mean']
+                                        distributions = survey['numeric_distribution_mean']
 
                                         dataSetCreator = StandardDatasetCreator(directEstimations, inflationProvider,
                                                                                 usdrubRateProvider,
                                                                                 keyRateProvider,
-                                                                                inflationExpectationsProvider, embeddings, var,
+                                                                                inflationExpectationsProvider, embeddings, distributions, var,
                                                                                 isDelta, isDummy,
                                                                                 datesToExclude)
 
@@ -173,7 +174,7 @@ for i_learner in range(len(learnersNames)):
                                                                                                         n_jobs=-1,
                                                                                                         mom_model="ar",
                                                                                                         mom_lags=2,
-                                                                                                        max_missing=None
+                                                                                                        max_missing=0
                                                                                                     )
 
                                         forecastingVariables = forecastingVariablesProvider.getBaseVariables(modelKey)

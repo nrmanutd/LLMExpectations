@@ -46,9 +46,11 @@ class StandardDatasetCreator(BaseDatasetCreator):
     дат задайте survey['wave_month'] и/или inflationExpectations['wave_month'].
     cpiReleaseDates и ieReleaseDates: dict/Series {месяц: момент доступности}.
     Без календаря используется приближение — начало следующего месяца.
+    X_dist_0..X_dist_110 — компоненты распределения на дату опроса D
+    в исходном порядке, без преобразования или нормировки.
     """
     def __init__(self, inflationExpectations, inflationProvider, usdrubRateProvider,
-                 keyRateProvider, inflationExpectationsProvider, embeddings,
+                 keyRateProvider, inflationExpectationsProvider, embeddings, distributions,
                  targetVariable: str, isDelta: bool, isDummy: bool,
                  datesToExclude=None, datesToInclude=None, *,
                  cpiReleaseDates=None, ieReleaseDates=None, cpiLastMonth=None,
@@ -59,6 +61,7 @@ class StandardDatasetCreator(BaseDatasetCreator):
         self.keyRateProvider = keyRateProvider
         self.inflationExpectationsProvider = inflationExpectationsProvider
         self.embeddings = embeddings
+        self.distributions = distributions
         self.targetVariable, self.isDelta, self.isDummy = targetVariable, isDelta, isDummy
         if targetVariable not in ("IE", "CPI") or (isDelta and targetVariable != "IE"):
             raise ValueError("Поддерживаются IE level/delta и CPI level.")
@@ -161,7 +164,14 @@ class StandardDatasetCreator(BaseDatasetCreator):
             return np.nan if pd.isna(val) else float(val)
 
         rows, skipped = [], Counter()
-        emb_cols = [(v, int(v[6:])) for v in variables if v.startswith("X_emb_")]
+        emb_cols = [(v, int(v.removeprefix("X_emb_"))) for v in variables if v.startswith("X_emb_")]
+        dist_cols = []
+        for v in variables:
+            if v.startswith("X_dist_"):
+                index = v.removeprefix("X_dist_")
+                if not index.isdecimal() or not 0 <= int(index) < 111:
+                    raise ValueError(f"{v}: допустимы признаки X_dist_0..X_dist_110")
+                dist_cols.append((v, int(index)))
         for d, t in zip(survey.index, waves):
             if ((self.datesToInclude and not self.datesToInclude[0] <= d <= self.datesToInclude[1])
                     or (self.datesToExclude and self.datesToExclude[0] <= d < self.datesToExclude[1])):
@@ -224,6 +234,8 @@ class StandardDatasetCreator(BaseDatasetCreator):
             if "X3" in names and not np.isfinite(row["X3"]):
                 raise ValueError(f"{d}: нет значения X3. Согласуйте выборку базы и Survey.")
             self._extras(row, names, d, cpi_last, ie_last, annual, emb_cols, ie)
+            if dist_cols:
+                self._add_vector(row, d, self.distributions, dist_cols, "distributions", size=111)
             unknown = names.difference(row)
             if unknown:
                 raise KeyError(f"Неподдерживаемые признаки: {sorted(unknown)[:10]}")
@@ -235,7 +247,7 @@ class StandardDatasetCreator(BaseDatasetCreator):
 
         result = pd.DataFrame(rows)
         result.to_excel(f'regression_df_{nMonth}.xlsx')
-        return pd.DataFrame(rows)
+        return result
 
     def _extras(self, row, names, d, cpi_last, ie_last, annual, emb_cols, ie):
         for key, unit, count in (("X11","Days",1),("X12","Weeks",1),("X13","Weeks",2),
@@ -270,15 +282,28 @@ class StandardDatasetCreator(BaseDatasetCreator):
             else:
                 row["X51"] = ie.get(ie_last, np.nan) / 100
         if emb_cols:
-            emb = self.embeddings
-            if isinstance(emb, (pd.Series, pd.DataFrame)):
-                vector = emb.loc[d]
-            else:
-                vector = emb[d]
-            arr = np.asarray(vector, dtype=float)
-            if arr.ndim != 1 or not np.isfinite(arr).all():
-                raise ValueError(f"{d}: нужен один конечный вектор эмбеддингов")
-            for key, i in emb_cols:
-                if not 0 <= i < len(arr):
-                    raise ValueError(f"{d}: нет компоненты {key}, доступно {len(arr)}")
-                row[key] = arr[i]
+            self._add_vector(row, d, self.embeddings, emb_cols, "embeddings")
+
+    @staticmethod
+    def _add_vector(row, d, source, columns, label, *, size=None):
+        """Читаем только запрошенный тип признаков, строго на дату прогноза."""
+        if source is None:
+            raise ValueError(f"{d}: запрошены признаки {label}, но {label}=None")
+        try:
+            vector = source.loc[d] if isinstance(source, (pd.Series, pd.DataFrame)) else source[d]
+        except KeyError as exc:
+            raise KeyError(f"{d}: нет вектора {label} на дату опроса") from exc
+
+        # DataFrame может содержать один столбец со списком на каждую дату.
+        if isinstance(source, pd.DataFrame) and isinstance(vector, pd.Series) and len(vector) == 1:
+            if isinstance(vector.iloc[0], (list, tuple, np.ndarray, pd.Series)):
+                vector = vector.iloc[0]
+        arr = np.asarray(vector, dtype=float)
+        if arr.ndim != 1 or not np.isfinite(arr).all():
+            raise ValueError(f"{d}: нужен один конечный вектор {label}, получено {arr.shape}")
+        if size is not None and len(arr) != size:
+            raise ValueError(f"{d}: в {label} ожидается {size} значений, получено {len(arr)}")
+        for key, i in columns:
+            if not 0 <= i < len(arr):
+                raise ValueError(f"{d}: нет компоненты {key}, доступно {len(arr)}")
+            row[key] = arr[i]

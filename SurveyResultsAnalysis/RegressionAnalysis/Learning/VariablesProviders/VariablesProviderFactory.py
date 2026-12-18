@@ -34,4 +34,17 @@ class VariablesProviderFactory:
 
             return SurveyVariableProvider(result)
 
+        if 'distributions' in dataType:
+            if 'DatedGPT' not in modelKey and 'Chrono' not in modelKey and 'PIT' not in modelKey:
+                raise ValueError(f'Embeddings are not supported for modelKey {modelKey}')
+
+            result = []
+            if 'survey' in dataType:
+                result.append('X3')
+
+            for i in range(111):
+                result.append(f'X_dist_{i}')
+
+            return SurveyVariableProvider(result)
+
         raise ValueError(f'Incorrect datatype {dataType} for modelKey {modelKey}')
