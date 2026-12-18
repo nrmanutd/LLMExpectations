@@ -7,6 +7,7 @@ from Configuration import configuration
 from Logging.SimpleLogger import SimpleLogger
 from SurveyLogic.PromptBuilders.PromptBuilderFactory import PromptBuilderFactory
 from SurveyResultsAnalysis.RegressionAnalysis.CPIBridgeRegressionService import CPIBridgeRegressionService
+from SurveyResultsAnalysis.RegressionAnalysis.CPIRegressionServices import CPIOrthogonalRegressionService
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.StandardDatasetCreator import StandardDatasetCreator
 from SurveyResultsAnalysis.RegressionAnalysis.MultipleSurveyRegressionService import MultipleSurveyRegressionService
 from SurveyResultsAnalysis.RegressionAnalysis.SurveyRegressionService import SurveyRegressionService
@@ -31,8 +32,8 @@ bucketSize = 3
 #idx = [6, 31, 30, 36, 32, 33, 34, 35]
 #idx = [-x + len(modellingResults) - 1 for x in range(9)]
 
-data_type = 'hard_data'
-#data_type = 'only_new_data (2)'
+#data_type = 'hard_data'
+data_type = 'only_new_data (2)'
 
 featuresDescriptionPath = Path('data/LLMSurveys_Configurations_harddata.xlsx')
 
@@ -41,7 +42,7 @@ featuresDescriptionPath = Path('data/LLMSurveys_Configurations_harddata.xlsx')
 #featuresDescriptionPath = Path('data/LLMSurveys_Configurations.xlsx')
 #idx = range(len(modellingResults))
 
-forecasting_data_types = ['distributions']#|survey|embeddings|survey_embeddings|distributions
+forecasting_data_types = ['embeddings']#|survey|embeddings|survey_embeddings|distributions
 
 #modellingResults = [modellingResults[x] for x in idx]
 
@@ -165,23 +166,14 @@ for i_learner in range(len(learnersNames)):
                                             surveyRegressionService = MultipleSurveyRegressionService(
                                                 surveyRegressionService)
 
-                                        if var == 'CPI':
-                                            surveyRegressionService = CPIBridgeRegressionService(dataSetCreator,
-                                                                                                        learner,
-                                                                                                        baseLearner,
-                                                                                                        logger,
-                                                                                                        filteringDates=datesToExclude,
-                                                                                                        n_jobs=-1,
-                                                                                                        mom_model="ar",
-                                                                                                        mom_lags=2,
-                                                                                                        max_missing=0
-                                                                                                    )
-
                                         forecastingVariables = forecastingVariablesProvider.getBaseVariables(modelKey)
                                         baseVariables = variablesProvider.getBaseVariables(modelKey)
 
                                         targetModelVariables = (forecastingVariables + baseVariables, 'Y')
                                         baseModelVariables = (baseVariables, 'Y')
+
+                                        if var == 'CPI':
+                                            surveyRegressionService = CPIOrthogonalRegressionService(dataSetCreator, learner, baseLearner, logger, filteringDates=datesToExclude, baseModelVariables=baseModelVariables, min_train_size=30, n_jobs=-1)
 
                                         if isDummy:
                                             targetModelVariables[0].append('X7')
@@ -222,8 +214,8 @@ for i_learner in range(len(learnersNames)):
                                             if not isOOS:
                                                 adjRSquared[curIIdx, curJIdx] = res['adjRSquared']
 
-                                    filePrefix = f'{outputFolder}/{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_fd={forecasting_data}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{learnerName}_xgdt_({dimY})'
+                                    filePrefix = f'{outputFolder}/{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_fd={forecasting_data}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{learnerName}_xgr_({dimY})'
                                     saveMatricesToExcel(matrices, headers, filePrefix, row_names, col_names, green_max_flags, featuresMatrix)
 
-                                    targetFilePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_{'dummy' if isDummy else 'no_dummy'}_xgdt'
+                                    targetFilePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_{'dummy' if isDummy else 'no_dummy'}_xgr'
                                     copy_sheet_into_target(f'{filePrefix}.xlsx', f'{outputFolder}/all_{targetFilePrefix}.xlsx')
