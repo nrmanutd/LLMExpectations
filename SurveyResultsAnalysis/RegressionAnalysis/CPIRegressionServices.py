@@ -104,6 +104,11 @@ class _CPIService(SurveyRegressionService):
         if self._base_spec is not None:
             expected, target = self._base_spec
             if set(base) != set(expected) or _target(vars) != target:
+                print('base: ', base)
+                print('expected: ', expected)
+                print('difference:', set(base)^set(expected))
+                print('targets:', repr(_target(vars)), repr(target))
+                print('self._base_spec:', self._base_spec)
                 raise ValueError("Набор базовых колонок или цель отличаются от baseModelVariables.")
             if useBaseLearner and cols != expected:
                 raise ValueError("Неверный порядок или состав колонок базы.")

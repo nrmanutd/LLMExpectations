@@ -10,6 +10,7 @@ from SurveyResultsAnalysis.RegressionAnalysis.CPIBridgeRegressionService import 
 from SurveyResultsAnalysis.RegressionAnalysis.CPIRegressionServices import CPIOrthogonalRegressionService
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.StandardDatasetCreator import StandardDatasetCreator
 from SurveyResultsAnalysis.RegressionAnalysis.MultipleSurveyRegressionService import MultipleSurveyRegressionService
+from SurveyResultsAnalysis.RegressionAnalysis.RidgeEmbeddingRegressionService import RidgeEmbeddingRegressionService
 from SurveyResultsAnalysis.RegressionAnalysis.SurveyRegressionService import SurveyRegressionService
 from SurveyResultsAnalysis.RegressionAnalysis.regressionHelpers import loadSurveyResults, getLearner, \
     transformInputSurveys
@@ -32,8 +33,8 @@ bucketSize = 3
 #idx = [6, 31, 30, 36, 32, 33, 34, 35]
 #idx = [-x + len(modellingResults) - 1 for x in range(9)]
 
-#data_type = 'hard_data'
-data_type = 'only_new_data (2)'
+data_type = 'hard_data'
+#data_type = 'only_new_data (2)'
 
 featuresDescriptionPath = Path('data/LLMSurveys_Configurations_harddata.xlsx')
 
@@ -161,6 +162,15 @@ for i_learner in range(len(learnersNames)):
                                                                                 isDelta, isDummy,
                                                                                 datesToExclude)
 
+                                        if var == 'CPI':
+                                            dataSetCreator = StandardDatasetCreator(
+                                                directEstimations, inflationProvider, usdrubRateProvider,
+                                                keyRateProvider,
+                                                inflationExpectationsProvider, embeddings, distributions,
+                                                targetVariable="CPI", isDelta=isDelta, isDummy=isDummy,
+                                                cpiMode="month_start", cpiLastMonth="2026-10",
+                                            )
+
                                         surveyRegressionService = SurveyRegressionService(dataSetCreator, learner, baseLearner, logger)
                                         if averagingMode:
                                             surveyRegressionService = MultipleSurveyRegressionService(
@@ -172,12 +182,13 @@ for i_learner in range(len(learnersNames)):
                                         targetModelVariables = (forecastingVariables + baseVariables, 'Y')
                                         baseModelVariables = (baseVariables, 'Y')
 
-                                        if var == 'CPI':
-                                            surveyRegressionService = CPIOrthogonalRegressionService(dataSetCreator, learner, baseLearner, logger, filteringDates=datesToExclude, baseModelVariables=baseModelVariables, min_train_size=30, n_jobs=-1)
-
                                         if isDummy:
                                             targetModelVariables[0].append('X7')
                                             baseModelVariables[0].append('X7')
+
+                                        if var == 'CPI':
+                                            #surveyRegressionService = CPIOrthogonalRegressionService(dataSetCreator, learner, baseLearner, logger, filteringDates=datesToExclude, baseModelVariables=baseModelVariables, min_train_size=30, n_jobs=-1)
+                                            surveyRegressionService = RidgeEmbeddingRegressionService(dataSetCreator, learner, baseLearner, logger, filteringDates=datesToExclude, baseModelVariables=baseModelVariables, ridge_alpha=10.0, min_train_size=30, n_jobs=-1, dataset_dir='')
 
                                         cutoff_date = next(v for k, v in cutoffs[1].items() if k in modelKey)
                                         logger.logDebug(cutoff_date)

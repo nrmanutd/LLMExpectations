@@ -12,6 +12,9 @@ def process_one_j(j, survey, surveyRegressionService: BaseSurveyRegressionServic
     curNMonth = nStepsAhead[j]
     logger.logDebug(f'nStepsAhead = {curNMonth}...')
 
+    print(baseModelVariables[0])
+    print([x for x in targetModelVariables[0] if not x.startswith(('X_emb_', 'X_dist_'))])
+    print(baseModelVariables[1], targetModelVariables[1])
     ty, tr, tm, tdates = surveyRegressionService.fitWithConfig(
         survey, targetModelVariables, isOOS, isExpandingOOS,
         cutoff_date=cutoff_date, nMonth=curNMonth)

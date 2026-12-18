@@ -1,8 +1,9 @@
 """Расширяющееся окно с проверкой времени публикации каждого таргета."""
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
 import numpy as np
 import pandas as pd
-import hashlib
-import pickle
 from joblib import Parallel, delayed, parallel_config
 
 from SurveyResultsAnalysis.RegressionAnalysis.BaseSurveyRegressionService import BaseSurveyRegressionService
@@ -10,6 +11,8 @@ from SurveyResultsAnalysis.RegressionAnalysis.BaseSurveyRegressionService import
 
 def _predict(learner, x, y, train, test, dummy):
     # Копия нужна в том числе для learner.test, меняющего X на месте.
+    if getattr(learner, "isDummy", False) and dummy != x.shape[1] - 1:
+        raise ValueError("learner.isDummy=True: последний признак должен быть X7")
     model = learner.train(x[train].copy(), y[train].copy())
     xt = x[test].copy()
     if dummy is not None:
@@ -26,7 +29,8 @@ def _one(learner, x, y, train, i, dummy):
 
 class SurveyRegressionService(BaseSurveyRegressionService):
     def __init__(self, datasetCreator, learner, baseLearner, logger,
-                 filteringDates=None, *, min_train_size=30, n_jobs=-1):
+                 filteringDates=None, *, min_train_size=30, n_jobs=-1,
+                 dataset_dir=None):
         self.logger = logger
         self.learner = learner
         self.baseLearner = baseLearner
@@ -36,6 +40,68 @@ class SurveyRegressionService(BaseSurveyRegressionService):
             raise ValueError("min_train_size должно быть положительным целым")
         self.min_train_size, self.n_jobs = min_train_size, n_jobs
         self.last_oos_audit = None
+        self.dataset_dir = None if dataset_dir is None else Path(dataset_dir).expanduser().resolve()
+        self.last_dataset_path = None
+
+    def _save_dataset(self, df, x, y, variables, nMonth, base, mode, audit=None):
+        """Один снимок исходной матрицы перед fit; никаких файлов внутри OOS-цикла."""
+        if self.dataset_dir is None:
+            return
+        cols = list(variables[0])
+        creator = self.datasetCreator
+        kind = creator.targetVariable
+        calendar = creator.cpiMode if kind == "CPI" else "wave"
+        role = "base" if base else "full"
+        prefix = f"{kind}_{calendar}_h{nMonth-1:02d}_nMonth{nMonth:02d}_{role}_{mode}_"
+        meta = ["D", "survey_date", "llm_age_days", "origin_month", "target_start_month",
+                "target_month", "target_available_date", "lag_month", "cpi_lag_month",
+                "ie_lag_month", "horizon_months", "YT"]
+        check = df[[k for k in meta if k in df]].copy()
+        check["Y"] = y
+        check["actual"] = y + df.YT.to_numpy(dtype=float)
+        check["cpi_feature_scale"] = getattr(creator, "cpiFeatureScale", "annualized")
+        # Все имена и все координаты матрицы — в точном порядке, заданном моделью.
+        matrix = pd.DataFrame(x, columns=cols)
+        matrix.insert(0, "Y", y)
+        matrix.insert(0, "YT", df.YT)
+        matrix.insert(0, "D", df.D)
+        if matrix.shape[1] > 16384:
+            raise ValueError("Матрица превышает лимит ширины Excel (16384 столбца)")
+        for col in cols:
+            if col.startswith(("X_emb_", "X_dist_")):
+                continue
+            check[col] = matrix[col]
+            for suffix in ("month", "from", "to", "previous_date", "available"):
+                key = f"source_{col}_{suffix}"
+                if key in df:
+                    check[key] = df[key]
+        self.dataset_dir.mkdir(parents=True, exist_ok=True)
+        # Уникальный суффикс: одновременные расчёты разных LLM не затирают друг друга.
+        with NamedTemporaryFile(dir=self.dataset_dir, prefix=prefix, suffix=".xlsx",
+                                delete=False) as f:
+            path = Path(f.name)
+        try:
+            with pd.ExcelWriter(path, datetime_format="yyyy-mm-dd hh:mm") as writer:
+                for name, frame in (("Lag_check", check), ("Dataset", matrix), ("OOS", audit)):
+                    if frame is None:
+                        continue
+                    frame.to_excel(writer, sheet_name=name, index=False, freeze_panes=(1, 1))
+                    sheet = writer.sheets[name]
+                    width = min(100, len(frame.columns))
+                    if writer.engine == "xlsxwriter":
+                        sheet.set_column(0, width-1, 24)
+                        sheet.autofilter(0, 0, len(frame), len(frame.columns)-1)
+                    elif writer.engine == "openpyxl":
+                        from openpyxl.utils import get_column_letter
+                        for i in range(1, width+1):
+                            sheet.column_dimensions[get_column_letter(i)].width = 24
+                        sheet.auto_filter.ref = sheet.dimensions
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
+        self.last_dataset_path = path
+        if self.logger is not None:
+            self.logger.logDebug(f"Dataset: {path}")
 
     def fitWithConfig(self, survey, v, isOOS, isExpandingOOS, nMonth=1,
                       cutoff_date=None, train_share=0.8, useBaseLearner=False):
@@ -62,13 +128,17 @@ class SurveyRegressionService(BaseSurveyRegressionService):
         if target in cols:
             raise ValueError("Цель включена в регрессоры")
         df = self.datasetCreator.getDataset(survey, cols, nMonth).copy()
-        for col in ("D", "target_available_date"):
+        for col in ("D", "survey_date", "forecast_date", "target_available_date"):
+            if col not in df and col in ("survey_date", "forecast_date"):
+                df[col] = df["D"]  # совместимость со старым creator
             df[col] = pd.to_datetime(df[col], errors="raise")
             if df[col].isna().any():
                 raise ValueError(f"В {col} есть NaT")
         df = df.sort_values("D").reset_index(drop=True)
         if not df.D.is_unique or (df.target_available_date <= df.D).any():
             raise ValueError("Проверьте дубли D и доступность таргетов в момент прогноза")
+        if (df.survey_date > df.D).any() or (df.forecast_date != df.D).any():
+            raise ValueError("Нарушено survey_date <= D == forecast_date")
         x = df[cols].to_numpy(dtype=float)
         y = df[target].to_numpy(dtype=float)
         if not np.isfinite(y).all() or not np.isfinite(df.YT).all() or np.isinf(x).any():
@@ -88,7 +158,10 @@ class SurveyRegressionService(BaseSurveyRegressionService):
         ready = df.target_available_date.to_numpy(dtype="datetime64[ns]")
         excluded = set(pd.Timestamp(d) for d in self.filteringDates)
         cutoff = None if cutoff_date is None else pd.Timestamp(cutoff_date)
-        audit = df[["D", "origin_month", "target_month", "target_available_date", "lag_month"]].copy()
+        fields = ["D", "survey_date", "forecast_date", "llm_age_days", "origin_month",
+                  "target_start_month", "target_month", "target_available_date",
+                  "horizon_months", "lag_month", "cpi_lag_month", "ie_lag_month"]
+        audit = df[[c for c in fields if c in df]].copy()
         jobs, counts, last, max_ready, reasons = [], [], [], [], []
         for i, date in enumerate(dates):
             # Не сдвигаем test-индекс: пропущенный месяц не является наблюдением.
@@ -125,100 +198,51 @@ class SurveyRegressionService(BaseSurveyRegressionService):
         yt = df.YT.to_numpy(dtype=float)[indices]
         actual = pd.Series(y[indices] + yt, index=dates, name="actual")
         forecast = pd.Series(np.asarray(pred).reshape(-1) + yt, index=dates, name="prediction")
-
         return actual, forecast, model, list(dates)
 
-    def fit_oos(self, survey, vars, useBaseLearner=False,
-                cutoff_date=None, nMonth=1):
-
+    def fit_oos(self, survey, vars, useBaseLearner=False, cutoff_date=None, nMonth=1):
         df, x, y, dummy = self._data(survey, vars, nMonth)
         jobs = self._plan(df, cutoff_date)
-
         if not jobs:
-            raise ValueError(
-                f"Нет OOS для nMonth={nMonth}: "
-                f"{self.last_oos_audit.status.value_counts().to_dict()}"
-            )
-
+            raise ValueError(f"Нет OOS для nMonth={nMonth}: "
+                             f"{self.last_oos_audit.status.value_counts().to_dict()}")
         learner = self.baseLearner if useBaseLearner else self.learner
+        self._save_dataset(df, x, y, vars, nMonth, useBaseLearner, "expanding", self.last_oos_audit)
+        return self._run_jobs(df, x, y, dummy, jobs, learner)
 
-        # ================= ДИАГНОСТИКА =================
-        def fingerprint(arr):
-            arr = np.ascontiguousarray(arr)
-            return hashlib.sha256(arr.tobytes()).hexdigest()[:16]
+    def fit_pair_oos(self, survey, targetModelVariables, baseModelVariables,
+                     nMonth=1, cutoff_date=None):
+        """Две модели с общей выборкой расширяющегося OOS; возвращает две четвёрки."""
+        full = self._data(survey, targetModelVariables, nMonth)
+        base = self._data(survey, baseModelVariables, nMonth)
+        frame, base_frame = full[0], base[0]
+        keys = ["D", "survey_date", "target_month", "target_available_date", "YT"]
+        if not frame[keys].equals(base_frame[keys]) or not np.array_equal(full[2], base[2]):
+            raise ValueError("Разные даты или цели базы и модели. Сверьте diagnose_oos.")
+        common = [c for c in baseModelVariables[0] if c in targetModelVariables[0]]
+        if not frame[common].equals(base_frame[common]):
+            raise ValueError("Общие признаки базы и модели различаются")
+        jobs = self._plan(frame, cutoff_date)
+        if not jobs:
+            raise ValueError(f"Нет OOS для nMonth={nMonth}: "
+                             f"{self.last_oos_audit.status.value_counts().to_dict()}")
+        for data, variables, is_base in ((full, targetModelVariables, False),
+                                         (base, baseModelVariables, True)):
+            self._save_dataset(*data[:3], variables, nMonth, is_base, "expanding",
+                               self.last_oos_audit)
+        return (self._run_jobs(*full, jobs, self.learner),
+                self._run_jobs(*base, jobs, self.baseLearner))
 
-        def fingerprint_object(obj):
-            return hashlib.sha256(
-                pickle.dumps(obj, protocol=5)
-            ).hexdigest()[:16]
-
-        if useBaseLearner:
-            dates = df["D"].to_numpy(dtype="datetime64[ns]")
-            yt = df["YT"].to_numpy(dtype=float)
-            available = df["target_available_date"].to_numpy(
-                dtype="datetime64[ns]"
-            )
-
-            jobs_normalized = [
-                (int(i), tuple(map(int, train)))
-                for i, train in jobs
-            ]
-
-            print(
-                f"\n========== BASE nMonth={nMonth} ==========\n"
-                f"Columns:       {vars[0]}\n"
-                f"Shape:         {x.shape}\n"
-                f"Dummy index:   {dummy}\n"
-                f"Learner:       {type(learner).__name__}\n"
-                f"X:             {fingerprint(x)}\n"
-                f"X float32:     {fingerprint(x.astype(np.float32))}\n"
-                f"Y:             {fingerprint(y)}\n"
-                f"Y float32:     {fingerprint(y.astype(np.float32))}\n"
-                f"Y round 10:    {fingerprint(np.round(y, 10))}\n"
-                f"Y round 6:     {fingerprint(np.round(y, 6))}\n"
-                f"YT:            {fingerprint(yt)}\n"
-                f"Dates:         {fingerprint(dates)}\n"
-                f"Available:     {fingerprint(available)}\n"
-                f"Jobs:          {fingerprint_object(jobs_normalized)}\n"
-                f"OOS count:     {len(jobs)}\n"
-                
-                f"==========================================",
-                flush=True
-            )
-        # ================================================
-
+    def _run_jobs(self, df, x, y, dummy, jobs, learner):
         pred = np.full(len(df), np.nan)
-
-        with parallel_config(
-                backend="loky",
-                n_jobs=self.n_jobs,
-                inner_max_num_threads=1
-        ):
+        with parallel_config(backend="loky", n_jobs=self.n_jobs, inner_max_num_threads=1):
             results = Parallel(return_as="generator_unordered")(
-                delayed(_one)(learner, x, y, train, i, dummy)
-                for i, train in jobs
-            )
-
+                delayed(_one)(learner, x, y, train, i, dummy) for i, train in jobs)
             for k, (i, value) in enumerate(results, 1):
                 pred[i] = value
-
                 if self.logger is not None:
-                    self.logger.logDebug(
-                        f"OOS progress: {k / len(jobs):.1%}"
-                    )
-
+                    self.logger.logDebug(f"OOS progress: {k / len(jobs):.1%}")
         test = np.array([i for i, _ in jobs], dtype=int)
-
-        # ============ ДИАГНОСТИКА ПРОГНОЗОВ ============
-        if useBaseLearner:
-            print(
-                f"BASE nMonth={nMonth} | "
-                f"Predictions: {fingerprint(pred[test])} | "
-                f"RMSE: {np.sqrt(np.mean((y[test] - pred[test]) ** 2)):.12f}",
-                flush=True
-            )
-        # ================================================
-
         return self._result(df, test, y, pred[test])
 
     def fit_oos_fixedsplit(self, survey, vars, train_share=0.8, nMonth=1, *,
@@ -239,12 +263,19 @@ class SurveyRegressionService(BaseSurveyRegressionService):
         if not len(test) or not len(train):
             raise ValueError("Пустой train/test после проверки доступности таргетов")
         learner = self.baseLearner if useBaseLearner else self.learner
+        if self.dataset_dir is not None:
+            split_audit = df[["D", "target_available_date"]].copy()
+            split_audit["status"] = "unused"
+            split_audit.loc[train, "status"] = "train"
+            split_audit.loc[test, "status"] = "test"
+            self._save_dataset(df, x, y, vars, nMonth, useBaseLearner, "fixed", split_audit)
         pred = _predict(learner, x, y, train, test, dummy)
         return self._result(df, test, y, pred)
 
     def fit(self, survey, vars, nMonth=1, *, useBaseLearner=False):
         df, x, y, _ = self._data(survey, vars, nMonth)
         learner = self.baseLearner if useBaseLearner else self.learner
+        self._save_dataset(df, x, y, vars, nMonth, useBaseLearner, "insample")
         model = learner.train(x.copy(), y.copy())
         pred = learner.test(model, x.copy())
         return self._result(df, np.arange(len(df)), y, pred, model)

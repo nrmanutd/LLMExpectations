@@ -1,7 +1,6 @@
 """Direct forecasts. The input survey must be the one generated for nMonth."""
 from collections import Counter
 from functools import lru_cache
-import warnings
 
 import numpy as np
 import pandas as pd
@@ -39,23 +38,29 @@ def _releases(values, name):
 
 
 class StandardDatasetCreator(BaseDatasetCreator):
-    """Одна строка на дату прогноза D. h=nMonth-1 в календарных месяцах.
+    """Прямой прогноз с датой опроса survey_date и датой выпуска D.
 
-    IE — уровень ожиданий в волне t+h; CPI — накопленный рост за t+1..t+h.
-    t — месяц завершения волны (по умолчанию D+7 дней). Для нестандартных
-    дат задайте survey['wave_month'] и/или inflationExpectations['wave_month'].
-    cpiReleaseDates и ieReleaseDates: dict/Series {месяц: момент доступности}.
-    Без календаря используется приближение — начало следующего месяца.
-    X_dist_0..X_dist_110 — компоненты распределения на дату опроса D
-    в исходном порядке, без преобразования или нормировки.
+    IE: D = опрос, цель — волна t + (nMonth - 1).
+    CPI: по умолчанию D = первое число после опроса, цель — накопленная
+    инфляция за nMonth - 1 полных месяцев с месяца D включительно.
+    Даты — локальные, без часового пояса. См. README.md.
     """
     def __init__(self, inflationExpectations, inflationProvider, usdrubRateProvider,
                  keyRateProvider, inflationExpectationsProvider, embeddings, distributions,
                  targetVariable: str, isDelta: bool, isDummy: bool,
                  datesToExclude=None, datesToInclude=None, *,
                  cpiReleaseDates=None, ieReleaseDates=None, cpiLastMonth=None,
-                 surveyLeadDays=7, requireReleaseDates=False):
-        self.inflationExpectations = _by_date(inflationExpectations, "IE")
+                 surveyLeadDays=7, requireReleaseDates=False,
+                 cpiMode="month_start", cpiFeatureScale="annualized"):
+        if cpiMode not in ("month_start", "sync", "survey"):
+            raise ValueError("cpiMode: month_start, sync или survey")
+        if cpiFeatureScale not in ("annualized", "period"):
+            raise ValueError("cpiFeatureScale: annualized или period")
+        if not isinstance(surveyLeadDays, (int, np.integer)) or surveyLeadDays < 0:
+            raise ValueError("surveyLeadDays должен быть целым >= 0")
+        self.cpiMode, self.cpiFeatureScale = cpiMode, cpiFeatureScale
+        self.inflationExpectations = (None if inflationExpectations is None else
+                                      _by_date(inflationExpectations, "IE"))
         self.inflationProvider = inflationProvider
         self.usdrubRateProvider = usdrubRateProvider
         self.keyRateProvider = keyRateProvider
@@ -78,33 +83,37 @@ class StandardDatasetCreator(BaseDatasetCreator):
     def _bounds(pair):
         return None if pair is None else tuple(pd.Timestamp(v) for v in pair)
 
-    def _available(self, kind, period):
-        calendar = self.releases[kind]
-        if calendar is None:
-            if self.requireReleaseDates:
-                raise ValueError(f"Нужен календарь публикаций {kind}")
-            return (period + 1).start_time
-        if period not in calendar:
-            raise ValueError(f"Нет даты публикации {kind} за {period}")
-        return calendar[period]
+    def _origins(self, survey):
+        """Возвращает исходную дату LLM, дату выпуска прогноза, опорный месяц."""
+        if self.targetVariable == "IE" or self.cpiMode == "survey":
+            return [(s, s, t) for s, t in zip(survey.index, self._waves(survey, self.surveyLeadDays))]
 
-    def _latest(self, kind, t, origin, ie):
-        # Не берём факт текущей волны. В случае задержки не склеиваем
-        # несмежные месяцы: начало отсчёта сдвигается для всего блока.
-        calendar = self.releases[kind]
-        if calendar is None:
-            return min(t - 1, _month(origin) - 1)
-        eligible = [m for m, stamp in calendar.items() if m < t and stamp <= origin]
-        if not eligible:
+        origins = []
+        for s in survey.index:
+            if self.cpiMode == "sync":
+                if not (s.is_month_start or s.is_month_end):
+                    raise ValueError(f"sync: {s} не является границей месяца")
+                d = s if s.is_month_start else (_month(s) + 1).start_time
+            else:
+                # Календарь CPI независим от сдвига полевых работ IE.
+                d = (_month(s) + 1).start_time
+            origins.append((s, d, _month(d) - 1))
+        if len({t for _, _, t in origins}) != len(origins):
+            raise ValueError("Два опроса на один прогноз CPI. Выберите один срез на месяц.")
+        return origins
+
+    @staticmethod
+    def _latest_cpi(before, d, release):
+        if release is None:
+            return min(before, _month(d)) - 1
+        candidates = [m for m, stamp in release.items() if m < before and stamp <= d]
+        if not candidates:
             return None
-        result = max(eligible)
-        # Не подменяем неизвестную дату публикации более старым месяцем.
-        for m in pd.period_range(result + 1, t - 1, freq="M"):
-            if kind != "IE" or np.isfinite(ie.get(m, np.nan)):
-                self._available(kind, m)
-        if kind == "IE" and not np.isfinite(ie.get(t-1, np.nan)):
-            return None
-        return result
+        last = max(candidates)
+        for m in pd.period_range(last + 1, before - 1, freq="M"):
+            if m not in release:
+                raise ValueError(f"Нет даты публикации CPI за {m}")
+        return last
 
     @staticmethod
     def _waves(data, days):
@@ -125,30 +134,57 @@ class StandardDatasetCreator(BaseDatasetCreator):
             raise ValueError("CPI: для одного полного месяца используйте nMonth=2.")
         variables = list(dict.fromkeys(variables))
         names = set(variables)
-        if names.intersection({"D", "Y", "YT", "origin_month", "target_month",
-                               "target_available_date", "lag_month", "horizon_months"}):
-            raise ValueError("Служебные поля или таргет попали в регрессоры.")
-        df = self.inflationExpectations
-        ie_periods = self._waves(df, 0)
-        ie = dict(zip(ie_periods, df["expected_inflation"].astype(float)))
+        if any(not col.startswith("X") for col in names):
+            raise ValueError("В регрессорах допустимы только X-признаки")
         survey = _by_date(survey, "survey")
-        waves = self._waves(survey, self.surveyLeadDays)
-        by_wave = dict(zip(waves, survey.index))
+        origins = self._origins(survey)
+        by_wave = {t: s for s, d, t in origins}
         need_cpi = kind == "CPI" or bool(names.intersection({"X21","X22","X23","X24"}))
         need_ie = kind == "IE" or "X51" in names
+        ie, field_end = {}, {}
+        if need_ie:
+            df = self.inflationExpectations
+            if df is None or "expected_inflation" not in df:
+                raise ValueError("Для IE и X51 нужна таблица inflationExpectations")
+            ie_periods = self._waves(df, 0)
+            ie = dict(zip(ie_periods, df["expected_inflation"].astype(float)))
+            field_end = dict(zip(ie_periods, df.index))
+            if self.releases["IE"] is None and (kind == "IE" or self.cpiMode != "sync"):
+                # В sync опросы CPI не связаны с фактическими волнами ИО.
+                lead = pd.Timedelta(days=self.surveyLeadDays)
+                for s, wave in zip(survey.index, self._waves(survey, self.surveyLeadDays)):
+                    field_end[wave] = s + lead
         needed = (["CPI"] if need_cpi else []) + (["IE"] if need_ie else [])
         missing = [k for k in needed if self.releases[k] is None]
-        if missing:
-            msg = ("Нет календаря " + ", ".join(missing)
-                   + ": доступность условно с 1-го числа следующего месяца; это не проверка real-time.")
-            if self.requireReleaseDates:
-                raise ValueError(msg)
-            warnings.warn(msg, RuntimeWarning, stacklevel=2)
+        if missing and self.requireReleaseDates:
+            raise ValueError("Нужен календарь публикаций: " + ", ".join(missing))
+
+        def released(series, month):
+            calendar = self.releases[series]
+            if calendar is None:
+                if series == "CPI":
+                    return (month + 1).start_time
+                calendar = field_end
+            if month not in calendar:
+                raise ValueError(f"Нет даты публикации {series} за {month}")
+            return calendar[month]
+
+        def latest_ie(before, d):
+            # Для IE не заменяем отсутствующий лаг более старой волной.
+            if kind == "IE":
+                m = before - 1
+                while np.isfinite(ie.get(m, np.nan)):
+                    if released("IE", m) <= d:
+                        return m
+                    m -= 1
+                return None
+            # X51 для CPI: последняя известная волна, даже при пропусках.
+            return next((m for m in reversed(ie) if m < before
+                         and np.isfinite(ie[m]) and released("IE", m) <= d), None)
+
         limit = self.cpiLastMonth
-        if kind == "CPI" and limit is None:
-            # Совместимая правая граница старой выборки. Внутри ряда календарь
-            # CPI никак не зависит от пропусков опроса. Для иной границы задайте явно.
-            limit = max(self.releases["CPI"]) if self.releases["CPI"] else max(ie_periods) - 1
+        if limit is None and self.releases["CPI"]:
+            limit = max(self.releases["CPI"])
 
         @lru_cache(None)
         def annual(end, length):
@@ -156,6 +192,12 @@ class StandardDatasetCreator(BaseDatasetCreator):
             val = self.inflationProvider.getAverageCommonYearInflationLastNMonth(
                 (end + 1).start_time, length)
             return np.nan if val is None else float(val)
+
+        def feature(end, length):
+            rate = annual(end, length)
+            if self.cpiFeatureScale == "annualized":
+                return rate
+            return np.expm1(np.log1p(rate) * (length / 12)) if rate > -1 else np.nan
 
         def metric(d):
             if "exp_median" not in survey or d is None:
@@ -172,7 +214,9 @@ class StandardDatasetCreator(BaseDatasetCreator):
                 if not index.isdecimal() or not 0 <= int(index) < 111:
                     raise ValueError(f"{v}: допустимы признаки X_dist_0..X_dist_110")
                 dist_cols.append((v, int(index)))
-        for d, t in zip(survey.index, waves):
+        for s, d, t in origins:
+            if s > d:
+                raise ValueError(f"Дата LLM {s} позже даты прогноза {d}")
             if ((self.datesToInclude and not self.datesToInclude[0] <= d <= self.datesToInclude[1])
                     or (self.datesToExclude and self.datesToExclude[0] <= d < self.datesToExclude[1])):
                 skipped["date_filter"] += 1
@@ -183,9 +227,9 @@ class StandardDatasetCreator(BaseDatasetCreator):
                     skipped["no_IE_target"] += 1
                     continue
                 y = ie[end] / 100
-                available = self._available("IE", end)
+                available = released("IE", end)
             else:
-                if end > limit:
+                if limit is not None and end > limit:
                     skipped["after_CPI_end"] += 1
                     continue
                 rate = annual(end, h)
@@ -193,17 +237,21 @@ class StandardDatasetCreator(BaseDatasetCreator):
                     skipped["no_CPI_target"] += 1
                     continue
                 y = np.expm1(np.log1p(rate) * (h / 12))
-                available = max(self._available("CPI", t + k) for k in range(1, h + 1))
+                available = max(released("CPI", t + k) for k in range(1, h + 1))
             if available <= d:
                 raise ValueError(f"{d}: таргет {end} уже доступен. Проверьте индексы волн.")
-            cpi_last = self._latest("CPI", t, d, ie) if need_cpi else None
-            ie_last = self._latest("IE", t, d, ie) if need_ie else None
+            before = t + 1 if kind == "CPI" and self.cpiMode != "survey" else t
+            cpi_last = self._latest_cpi(before, d, self.releases["CPI"]) if need_cpi else None
+            ie_last = latest_ie(before, d) if need_ie else None
             lag = cpi_last if kind == "CPI" else ie_last
             if lag is None or (need_cpi and cpi_last is None) or (need_ie and ie_last is None):
                 skipped["no_published_lag"] += 1
                 continue
-            row = dict(D=d, origin_month=t, target_month=end, target_available_date=available,
-                       horizon_months=h, lag_month=lag, Y=y, YT=0., X3=metric(d),
+            row = dict(D=d, forecast_date=d, survey_date=s, llm_age_days=(d - s).days,
+                       origin_month=t, target_start_month=end if kind == "IE" else t+1,
+                       target_month=end, target_available_date=available,
+                       horizon_months=h, lag_month=lag, cpi_lag_month=cpi_last,
+                       ie_lag_month=ie_last, Y=y, YT=0., X3=metric(s),
                        X7=int(self.isDummy and end == pd.Period("2022-03", "M")))
             if self.isDelta:
                 # Исходная IE-delta спецификация в п.п., не в долях.
@@ -211,11 +259,15 @@ class StandardDatasetCreator(BaseDatasetCreator):
                 older = prev - int(nMonth)
                 if (lag != prev or not np.isfinite(ie.get(prev, np.nan))
                         or not np.isfinite(ie.get(older, np.nan))
-                        or self._available("IE", older) > d):
+                        or released("IE", older) > d):
                     skipped["no_delta_history"] += 1
                     continue
                 row.update(Y=ie[end]-ie[prev], YT=ie[prev], X01=ie[prev],
-                           X051=ie[prev]-ie[older], X3=metric(d)-metric(by_wave.get(t-int(nMonth))))
+                           X051=ie[prev]-ie[older], X3=metric(s)-metric(by_wave.get(t-int(nMonth))))
+                row.update(source_X01_month=prev, source_X01_available=released("IE", prev),
+                           source_X051_from=older, source_X051_to=prev,
+                           source_X051_available=max(released("IE", older), released("IE", prev)),
+                           source_X3_previous_date=by_wave.get(t-int(nMonth)))
             else:
                 valid = True
                 for k in range(6):
@@ -223,19 +275,26 @@ class StandardDatasetCreator(BaseDatasetCreator):
                     if col not in names:
                         continue
                     month = lag - k
-                    val = annual(month, 1) if kind == "CPI" else ie.get(month, np.nan)/100
-                    if not np.isfinite(val) or self._available(kind, month) > d:
+                    val = feature(month, 1) if kind == "CPI" else ie.get(month, np.nan)/100
+                    if not np.isfinite(val) or released(kind, month) > d:
                         valid = False
                         break
                     row[col] = val
+                    row["source_" + col + "_month"] = month
+                    row["source_" + col + "_available"] = released(kind, month)
                 if not valid:
                     skipped["missing_requested_lag"] += 1
                     continue
+            if "X3" in names and self.isDelta and t-int(nMonth) not in by_wave:
+                skipped["no_delta_survey_history"] += 1
+                continue
             if "X3" in names and not np.isfinite(row["X3"]):
                 raise ValueError(f"{d}: нет значения X3. Согласуйте выборку базы и Survey.")
-            self._extras(row, names, d, cpi_last, ie_last, annual, emb_cols, ie)
+            self._extras(row, names, d, cpi_last, ie_last, feature, released, ie)
+            if emb_cols:
+                self._add_vector(row, s, self.embeddings, emb_cols, "embeddings")
             if dist_cols:
-                self._add_vector(row, d, self.distributions, dist_cols, "distributions", size=111)
+                self._add_vector(row, s, self.distributions, dist_cols, "distributions", size=111)
             unknown = names.difference(row)
             if unknown:
                 raise KeyError(f"Неподдерживаемые признаки: {sorted(unknown)[:10]}")
@@ -245,11 +304,9 @@ class StandardDatasetCreator(BaseDatasetCreator):
         if not rows:
             raise ValueError(f"Нет доступных строк для h={h}: {self.last_diagnostics}")
 
-        result = pd.DataFrame(rows)
-        result.to_excel(f'regression_df_{nMonth}.xlsx')
-        return result
+        return pd.DataFrame(rows)
 
-    def _extras(self, row, names, d, cpi_last, ie_last, annual, emb_cols, ie):
+    def _extras(self, row, names, d, cpi_last, ie_last, feature, released, ie):
         for key, unit, count in (("X11","Days",1),("X12","Weeks",1),("X13","Weeks",2),
                                  ("X14","Month",1),("X15","Month",3),("X16","Month",6),
                                  ("X17","Month",12)):
@@ -258,9 +315,12 @@ class StandardDatasetCreator(BaseDatasetCreator):
                 row[key] = rate(d, count)
         for key, length in zip(("X21","X22","X23","X24"), (1,3,6,12)):
             if key in names:
-                if any(self._available("CPI", cpi_last-k) > d for k in range(length)):
+                if any(released("CPI", cpi_last-k) > d for k in range(length)):
                     raise ValueError(f"{d}: ещё не опубликован компонент {key}")
-                row[key] = annual(cpi_last, length)
+                row[key] = feature(cpi_last, length)
+                row["source_" + key + "_from"] = cpi_last - (length - 1)
+                row["source_" + key + "_to"] = cpi_last
+                row["source_" + key + "_available"] = max(released("CPI", cpi_last-k) for k in range(length))
         if names.intersection({"X31","X32","X33"}):
             rates = self.keyRateProvider.getKeyRateIncrements(d, 3)
             for i, key in enumerate(("X31","X32","X33")):
@@ -275,18 +335,14 @@ class StandardDatasetCreator(BaseDatasetCreator):
                         row[key] = self.inflationProvider.getProductsCommonWeeklyInflationLastNWeeks(
                             d, [good], weeks)[0]
         if "X51" in names:
-            # При наличии явного календаря читаем именно доступную волну;
-            # без него оставляем исходный as-of провайдер.
-            if self.releases["IE"] is None:
-                row["X51"] = self.inflationExpectationsProvider.getInflationExpectations(d)
-            else:
-                row["X51"] = ie.get(ie_last, np.nan) / 100
-        if emb_cols:
-            self._add_vector(row, d, self.embeddings, emb_cols, "embeddings")
+            # Тот же календарь и единицы, что и у уровней IE.
+            row["X51"] = ie[ie_last] / 100
+            row["source_X51_month"] = ie_last
+            row["source_X51_available"] = released("IE", ie_last)
 
     @staticmethod
     def _add_vector(row, d, source, columns, label, *, size=None):
-        """Читаем только запрошенный тип признаков, строго на дату прогноза."""
+        """Читаем только запрошенный тип признаков, строго на исходную дату LLM."""
         if source is None:
             raise ValueError(f"{d}: запрошены признаки {label}, но {label}=None")
         try:
