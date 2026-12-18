@@ -51,7 +51,15 @@ class StandardDatasetCreator(BaseDatasetCreator):
                  datesToExclude=None, datesToInclude=None, *,
                  cpiReleaseDates=None, ieReleaseDates=None, cpiLastMonth=None,
                  surveyLeadDays=7, requireReleaseDates=False,
-                 cpiMode="month_start", cpiFeatureScale="annualized"):
+                 cpiMode="month_start", cpiFeatureScale="annualized",
+                 cpiDuplicatePolicy="latest", cpiMonthAnchor="survey"):
+        if cpiDuplicatePolicy not in ("latest", "error"):
+            raise ValueError("cpiDuplicatePolicy: latest или error")
+        if cpiMonthAnchor not in ("survey", "wave"):
+            raise ValueError("cpiMonthAnchor: survey или wave")
+        self.cpiDuplicatePolicy = cpiDuplicatePolicy
+        self.cpiMonthAnchor = cpiMonthAnchor
+        self.last_origin_audit = pd.DataFrame()
         if cpiMode not in ("month_start", "sync", "survey"):
             raise ValueError("cpiMode: month_start, sync или survey")
         if cpiFeatureScale not in ("annualized", "period"):
@@ -83,24 +91,50 @@ class StandardDatasetCreator(BaseDatasetCreator):
     def _bounds(pair):
         return None if pair is None else tuple(pd.Timestamp(v) for v in pair)
 
-    def _origins(self, survey):
-        """Возвращает исходную дату LLM, дату выпуска прогноза, опорный месяц."""
+    def diagnose_origins(self, survey):
+        """Привязка опросов до фильтров и обучения. Работает и при строгой политике."""
+        survey = _by_date(survey, "survey")
+        dates = survey.index
         if self.targetVariable == "IE" or self.cpiMode == "survey":
-            return [(s, s, t) for s, t in zip(survey.index, self._waves(survey, self.surveyLeadDays))]
+            periods = self._waves(survey, self.surveyLeadDays)
+            issued = dates
+        elif self.cpiMode == "sync":
+            invalid = dates[~(dates.is_month_start | dates.is_month_end)]
+            if len(invalid):
+                raise ValueError(f"sync: {invalid[0]} не является границей месяца")
+            # Прогноз формируется в начале месяца, не после событий этого дня.
+            periods = pd.PeriodIndex(
+                [_month(s)-int(s.is_month_start) for s in dates], freq="M")
+            issued = (periods + 1).to_timestamp()
+        else:
+            periods = (dates.to_period("M") if self.cpiMonthAnchor == "survey"
+                       else self._wave_labels(survey, self.surveyLeadDays))
+            issued = (periods + 1).to_timestamp()
+        if periods.hasnans or not periods.is_monotonic_increasing:
+            raise ValueError("Месяцы волн должны быть упорядочены, без NaT.")
+        if (dates > issued).any():
+            bad = np.flatnonzero(dates > issued)[0]
+            raise ValueError(f"Опрос {dates[bad]} позже прогноза {issued[bad]}. "
+                             "Проверьте wave_month и время опроса.")
+        audit = pd.DataFrame({"survey_date": dates, "D": issued, "origin_month": periods})
+        audit["llm_age_days"] = (issued - dates).days
+        audit["candidates"] = audit.groupby("D")["survey_date"].transform("size")
+        audit["chosen_date"] = audit.groupby("D")["survey_date"].transform("max")
+        audit["selected"] = audit.survey_date == audit.chosen_date
+        return audit
 
-        origins = []
-        for s in survey.index:
-            if self.cpiMode == "sync":
-                if not (s.is_month_start or s.is_month_end):
-                    raise ValueError(f"sync: {s} не является границей месяца")
-                d = s if s.is_month_start else (_month(s) + 1).start_time
-            else:
-                # Календарь CPI независим от сдвига полевых работ IE.
-                d = (_month(s) + 1).start_time
-            origins.append((s, d, _month(d) - 1))
-        if len({t for _, _, t in origins}) != len(origins):
-            raise ValueError("Два опроса на один прогноз CPI. Выберите один срез на месяц.")
-        return origins
+    def _origins(self, survey):
+        """Выбор не зависит от цели, горизонта, значений LLM или порядка строк."""
+        audit = self.diagnose_origins(survey)
+        self.last_origin_audit = audit
+        collisions = audit[audit.candidates > 1]
+        if not collisions.empty and self.cpiDuplicatePolicy == "error":
+            detail = "; ".join(
+                f"{d:%Y-%m-%d} <- {', '.join(str(s) for s in group.survey_date)}"
+                for d, group in collisions.groupby("D"))
+            raise ValueError("Несколько опросов на прогноз CPI: " + detail)
+        keep = audit.loc[audit.selected, ["survey_date", "D", "origin_month"]]
+        return list(keep.itertuples(index=False, name=None))
 
     @staticmethod
     def _latest_cpi(before, d, release):
@@ -116,11 +150,16 @@ class StandardDatasetCreator(BaseDatasetCreator):
         return last
 
     @staticmethod
-    def _waves(data, days):
+    def _wave_labels(data, days):
         if "wave_month" in data:
             periods = pd.PeriodIndex([_month(m) for m in data["wave_month"]], freq="M")
         else:
             periods = (data.index + pd.Timedelta(days=days)).to_period("M")
+        return periods
+
+    @staticmethod
+    def _waves(data, days):
+        periods = StandardDatasetCreator._wave_labels(data, days)
         if periods.hasnans or not periods.is_unique or not periods.is_monotonic_increasing:
             raise ValueError("Проверьте соответствие волн: задайте столбец wave_month явно.")
         return periods
@@ -152,7 +191,14 @@ class StandardDatasetCreator(BaseDatasetCreator):
             if self.releases["IE"] is None and (kind == "IE" or self.cpiMode != "sync"):
                 # В sync опросы CPI не связаны с фактическими волнами ИО.
                 lead = pd.Timedelta(days=self.surveyLeadDays)
-                for s, wave in zip(survey.index, self._waves(survey, self.surveyLeadDays)):
+                # X51 следует календарю ИО, а не выбранной для CPI строке.
+                # Если на одну волну приходится несколько срезов, не угадываем
+                # дату окончания по её срезам: используем индекс фактической ИО.
+                waves = self._wave_labels(survey, self.surveyLeadDays)
+                repeated = waves.duplicated(keep=False)
+                for s, wave, dup in zip(survey.index, waves, repeated):
+                    if dup:
+                        continue
                     field_end[wave] = s + lead
         needed = (["CPI"] if need_cpi else []) + (["IE"] if need_ie else [])
         missing = [k for k in needed if self.releases[k] is None]
@@ -206,6 +252,8 @@ class StandardDatasetCreator(BaseDatasetCreator):
             return np.nan if pd.isna(val) else float(val)
 
         rows, skipped = [], Counter()
+        if len(survey) > len(origins):
+            skipped["superseded_CPI_survey"] = len(survey) - len(origins)
         emb_cols = [(v, int(v.removeprefix("X_emb_"))) for v in variables if v.startswith("X_emb_")]
         dist_cols = []
         for v in variables:
