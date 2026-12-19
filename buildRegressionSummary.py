@@ -33,8 +33,8 @@ bucketSize = 3
 #idx = [6, 31, 30, 36, 32, 33, 34, 35]
 #idx = [-x + len(modellingResults) - 1 for x in range(9)]
 
-data_type = 'hard_data'
-#data_type = 'only_new_data (2)'
+#data_type = 'hard_data'
+data_type = 'only_new_data (6)'
 
 featuresDescriptionPath = Path('data/LLMSurveys_Configurations_harddata.xlsx')
 
@@ -55,7 +55,7 @@ diffCutoffs = ('Different cutoffs', {'QWEN 3.6': np.datetime64('2025-06-01'), 'Q
 cutoff_dates = [nonDates]
 
 stepsAheadMap = {'1 week': 1, '1 month': 2, '2 months': 3, '3 months': 4, '4 months': 5, '5 months': 6, '6 months': 7, '1 year': 13, '1.5 years': 19, '2 years': 25, '3 years': 37}
-nStepsAhead = [1, 2, 3, 4, 5, 6, 7, 13, 19, 25, 37]
+nStepsAhead = [2, 3, 4, 5, 6, 7, 13, 19, 25, 37]
 #nStepsAhead = [2, 4, 7, 13, 19, 25]
 
 useDelta = [False]
@@ -188,14 +188,15 @@ for i_learner in range(len(learnersNames)):
 
                                         if var == 'CPI':
                                             #surveyRegressionService = CPIOrthogonalRegressionService(dataSetCreator, learner, baseLearner, logger, filteringDates=datesToExclude, baseModelVariables=baseModelVariables, min_train_size=30, n_jobs=-1)
-                                            surveyRegressionService = RidgeEmbeddingRegressionService(dataSetCreator, learner, baseLearner, logger, filteringDates=datesToExclude, baseModelVariables=baseModelVariables, ridge_alpha=10.0, min_train_size=30, n_jobs=-1, dataset_dir='')
+                                            surveyRegressionService = RidgeEmbeddingRegressionService(dataSetCreator, learner, baseLearner, logger, filteringDates=datesToExclude, baseModelVariables=baseModelVariables, ridge_alpha=10.0, min_train_size=30, n_jobs=-1, dataset_dir='datasets_on_learning')
 
                                         cutoff_date = next(v for k, v in cutoffs[1].items() if k in modelKey)
                                         logger.logDebug(cutoff_date)
 
                                         if len(modellingResults[i]) == 3:
-                                            currentPeriodAhead = modellingResults[i][2]
-                                            currentStepsAhead = [stepsAheadMap[currentPeriodAhead]]
+                                            #currentPeriodAhead = '1 year'#modellingResults[i][2]
+                                            #currentStepsAhead = [stepsAheadMap[currentPeriodAhead]]
+                                            currentStepsAhead = nStepsAhead.copy()
                                         else:
                                             currentStepsAhead = nStepsAhead.copy()
 
@@ -212,7 +213,9 @@ for i_learner in range(len(learnersNames)):
                                                 continue
 
                                             curIIdx = models_to_idx[modelKey]
-                                            curJIdx = nStepsAhead.index(currentStepsAhead[j])
+                                            #curStepsJ = stepsAheadMap[modellingResults[i][2]]
+                                            curStepsJ = currentStepsAhead[j]
+                                            curJIdx = nStepsAhead.index(curStepsJ)
 
                                             relativeRMSEGain[curIIdx, curJIdx] = res['relativeRMSEGain']
                                             llmRMSE[curIIdx, curJIdx] = res['llmRMSE']

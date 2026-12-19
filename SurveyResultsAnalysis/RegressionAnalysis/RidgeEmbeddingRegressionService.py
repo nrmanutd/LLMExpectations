@@ -1,15 +1,25 @@
-"""Train-only Ridge residualization of embeddings for SurveyRegressionService."""
+"""Train-only Ridge residualization of X_emb_* or X_dist_* for SurveyRegressionService."""
 from copy import copy
+from inspect import signature
 from dataclasses import dataclass
 
 import numpy as np
+import pandas as pd
+from joblib import Parallel, delayed, parallel_config
 from sklearn.linear_model import Ridge
 from sklearn.preprocessing import StandardScaler
 
 if __package__:
-    from .SurveyRegressionService import SurveyRegressionService
+    from .SurveyRegressionService import SurveyRegressionService, _one
 else:
-    from SurveyRegressionService import SurveyRegressionService
+    from SurveyRegressionService import SurveyRegressionService, _one
+
+
+_PREFIXES = ("X_emb_", "X_dist_")
+
+
+def _vector(name):
+    return name.startswith(_PREFIXES)
 
 
 def _spec(variables):
@@ -22,15 +32,22 @@ def _spec(variables):
         target = target[0]
     if not cols or len(cols) != len(set(cols)):
         raise ValueError("Пустой или повторяющийся список признаков.")
-    if any(c == "X3" or c.startswith("X_dist_") for c in cols):
-        raise ValueError("Для этого эксперимента уберите Survey (X3) и X_dist_*.")
+    for c in cols:
+        if _vector(c):
+            suffix = c.rsplit("_", 1)[1]
+            if not suffix.isdecimal() or str(int(suffix)) != suffix:
+                raise ValueError(f"Некорректный индекс признака: {c}")
+            if c.startswith("X_dist_") and int(suffix) > 110:
+                raise ValueError(f"{c}: допустимы X_dist_0..X_dist_110.")
+    if len({c.split("_")[1] for c in cols if _vector(c)}) > 1:
+        raise ValueError("Укажите один блок за прогон: X_emb_* либо X_dist_*.")
     return cols, target
 
 
 def _base_spec(variables):
     cols, target = _spec(variables)
-    if any(c.startswith("X_emb_") for c in cols) or not set(cols) - {"X7"}:
-        raise ValueError("Ожидается база без LLM с лагами и/или Hard Data.")
+    if any(_vector(c) for c in cols) or not set(cols) - {"X7"}:
+        raise ValueError("В базе не должно быть X_emb_* и X_dist_*; передайте лаги и/или Hard Data.")
     return cols, target
 
 
@@ -53,8 +70,9 @@ class _RidgeLearner:
         self.learner = learner
         self.isDummy = getattr(learner, "isDummy", False)
         self.h = [cols.index(c) for c in controls]
-        self.e = [j for j, c in enumerate(cols) if c.startswith("X_emb_")]
+        self.e = [j for j, c in enumerate(cols) if _vector(c)]
         self.alpha = alpha
+        self.capture_test = self.capture_train = False
 
     @staticmethod
     def _filled(z, fill):
@@ -76,16 +94,31 @@ class _RidgeLearner:
         # Один solve для всех правых частей, без штрафа на константу.
         ridge = Ridge(alpha=self.alpha, fit_intercept=True, solver="cholesky")
         ridge.fit(z, x[:, self.e])
-        model = self.learner.train(self._transform(x, z, ridge), y)
+        transformed = self._transform(x, z, ridge)
+        if self.capture_train:
+            self.train_input = transformed.copy()
+        model = self.learner.train(transformed, y)
         return _Fitted(model, fill, scaler, ridge)
 
     def test(self, fitted, x):
         z = fitted.scaler.transform(self._filled(x[:, self.h], fitted.fill))
-        return self.learner.test(fitted.model, self._transform(x, z, fitted.ridge))
+        transformed = self._transform(x, z, fitted.ridge)
+        if self.capture_test:
+            self.test_input = transformed.copy()
+        return self.learner.test(fitted.model, transformed)
+
+
+def _capture_one(learner, x, y, train, i, dummy, last):
+    # Не пишем Excel и не меняем общие объекты в процессах joblib.
+    local = copy(learner)
+    local.capture_test = True
+    local.capture_train = i == last
+    _, prediction = _one(local, x, y, train, i, dummy)
+    return i, prediction, local.test_input[0], local.train_input if i == last else None
 
 
 class RidgeEmbeddingRegressionService(SurveyRegressionService):
-    """Очищает X_emb_* от всех базовых признаков, кроме X7, отдельно на каждом train.
+    """Очищает X_emb_* или X_dist_* от всех базовых признаков, кроме X7, отдельно на каждом train.
 
     При projection_columns=None используются все лаги и Hard Data.
     Передайте projection_columns=["X01", "X02"] для контрольного прогона.
@@ -102,7 +135,8 @@ class RidgeEmbeddingRegressionService(SurveyRegressionService):
             raise ValueError("projection_columns — список имён в фиксированном порядке.")
         self.projection_columns = None if projection_columns is None else list(projection_columns)
         self.base_spec = None if baseModelVariables is None else _base_spec(baseModelVariables)
-        self.last_projection_columns = None
+        self.last_projection_columns = self.last_vector_columns = None
+        self.last_full_dataset_path = self.last_base_dataset_path = None
         self._pending = None
 
     def _base(self, variables):
@@ -114,17 +148,20 @@ class RidgeEmbeddingRegressionService(SurveyRegressionService):
     def _full(self, variables, base=None):
         cols, target = _spec(variables)
         base = self.base_spec if base is None else base
-        emb = [c for c in cols if c.startswith("X_emb_")]
-        if not emb or any(not c[6:].isdecimal() for c in emb):
-            raise ValueError("Необходимы координаты X_emb_0, X_emb_1, ...")
-        raw = [c for c in cols if not c.startswith("X_emb_")]
+        vectors = [c for c in cols if _vector(c)]
+        if not vectors:
+            raise ValueError("Нет X_dist_* или X_emb_* в targetModelVariables. X3 — скаляр Survey.")
+        if "X3" in cols and (base is None or "X3" not in base[0]):
+            raise ValueError("Уберите X3 из targetModelVariables для чистого векторного "
+                             "эксперимента либо явно включите X3 в обе модели для контроля Survey.")
+        raw = [c for c in cols if not _vector(c)]
         if not raw and base is not None:
-            # Совместимость с вариантом targetModelVariables = (только embeddings, Y).
+            # Совместимость с вариантом targetModelVariables = (только координаты, Y).
             raw = list(base[0])
             pos = raw.index("X7") if "X7" in raw else len(raw)
-            cols = raw[:pos] + emb + raw[pos:]
+            cols = raw[:pos] + vectors + raw[pos:]
         if base is not None and (set(raw) != set(base[0]) or target != base[1]):
-            raise ValueError("База и полная спецификация должны отличаться только X_emb_*.")
+            raise ValueError("База и полная спецификация должны отличаться только блоком X_emb_* или X_dist_*.")
         controls = [c for c in raw if c != "X7"]
         if self.projection_columns is not None:
             requested = self.projection_columns
@@ -136,18 +173,19 @@ class RidgeEmbeddingRegressionService(SurveyRegressionService):
         if getattr(self.learner, "isDummy", False) and cols[-1] != "X7":
             raise ValueError("При learner.isDummy=True X7 должен стоять последним.")
         self.last_projection_columns = list(controls)
+        self.last_vector_columns = vectors
         return (cols, target), _RidgeLearner(self.learner, cols, controls, self.ridge_alpha)
 
     def _data(self, survey, vars, nMonth):
         data = super()._data(survey, vars, nMonth)
         df, x, y, _ = data
         cols = list(vars[0])
-        emb = [j for j,c in enumerate(cols) if c.startswith("X_emb_")]
+        emb = [j for j,c in enumerate(cols) if _vector(c)]
         if emb and not np.isfinite(x[:, emb]).all():
-            raise ValueError("В эмбеддингах есть NaN/inf. Проверьте исходные данные.")
+            raise ValueError("В X_emb_* или X_dist_* есть NaN/inf. Проверьте исходные данные.")
         if getattr(self, "_matching", False):
             fields = ["D", "survey_date", "target_month", "target_available_date", "YT"]
-            fields += sorted(c for c in cols if not c.startswith("X_emb_"))
+            fields += sorted(c for c in cols if not _vector(c))
             self._snapshot = (df[fields].copy(), y.copy(), vars[1])
             if self._expected is not None:
                 frame, actual, target = self._expected
@@ -157,13 +195,81 @@ class RidgeEmbeddingRegressionService(SurveyRegressionService):
         return data
 
     def _save_dataset(self, df, x, y, variables, nMonth, base, mode, audit=None):
-        if self.dataset_dir is not None and not base:
-            mode = f"ridge{self.ridge_alpha:g}_{mode}"
-            if audit is not None:
-                audit = audit.copy()
-                audit["ridge_alpha"] = self.ridge_alpha
-                audit["ridge_controls"] = ", ".join(self.last_projection_columns)
-        super()._save_dataset(df, x, y, variables, nMonth, base, mode, audit)
+        if self.dataset_dir is None:
+            return
+        if base:
+            super()._save_dataset(df, x, y, variables, nMonth, base, mode, audit)
+            self.last_base_dataset_path = self.last_dataset_path
+            return
+        # Полную книгу пишем один раз, когда получены матрицы после Ridge.
+        self._export = df, x, y, variables, nMonth, mode, audit
+        if mode != "expanding":
+            self.learner.capture_train = True
+            self.learner.capture_test = mode == "fixed"
+
+    def _finish_export(self, train, train_input, test=None, test_input=None):
+        df, x, y, variables, nMonth, mode, audit = self._export
+        cols = list(variables[0])
+
+        def inputs(indices, values):
+            frame = pd.DataFrame(values, columns=cols)
+            frame.insert(0, "Y", y[indices])
+            frame.insert(0, "YT", df.YT.to_numpy()[indices])
+            frame.insert(0, "D", df.D.to_numpy()[indices])
+            return frame
+
+        sheets = []
+        if test is not None:
+            sheets.append(("Ridge_OOS", inputs(test, test_input)))
+        sheets.append(("Ridge_train_last", inputs(train, train_input)))
+        if audit is not None:
+            audit = audit.copy()
+            audit["ridge_alpha"] = self.ridge_alpha
+            audit["ridge_controls"] = ", ".join(self.last_projection_columns)
+            audit["in_last_train"] = np.isin(np.arange(len(df)), train)
+        prefix = self.last_vector_columns[0].rsplit("_", 1)[0]
+        if audit is not None:
+            audit["vector_type"] = prefix
+            audit["vector_size"] = len(self.last_vector_columns)
+        export_mode = f"ridge{self.ridge_alpha:g}_{prefix}_{mode}"
+        save = super()._save_dataset
+        if "extra_sheets" in signature(save).parameters:
+            save(df, x, y, variables, nMonth, False, export_mode, audit, extra_sheets=sheets)
+        else:
+            # Совместимость с предыдущим SurveyRegressionService (без extra_sheets).
+            save(df, x, y, variables, nMonth, False, export_mode, audit)
+            with pd.ExcelWriter(self.last_dataset_path, engine="openpyxl", mode="a") as writer:
+                for name, frame in sheets:
+                    frame.to_excel(writer, sheet_name=name, index=False, freeze_panes=(1, 1))
+        self.last_full_dataset_path = self.last_dataset_path
+        if self.logger is not None:
+            self.logger.logDebug(f"Ridge full: {len(self.learner.e)} {prefix}_* | {self.last_dataset_path}")
+        del self._export
+
+    def _run_jobs(self, df, x, y, dummy, jobs, learner):
+        if self.dataset_dir is None or learner is not self.learner or not isinstance(learner, _RidgeLearner):
+            return super()._run_jobs(df, x, y, dummy, jobs, learner)
+        test = np.array([i for i, _ in jobs], dtype=int)
+        last, train = jobs[-1]
+        pred = np.full(len(df), np.nan)
+        processed = np.empty_like(x)
+        with parallel_config(backend="loky", n_jobs=self.n_jobs, inner_max_num_threads=1):
+            results = Parallel(return_as="generator_unordered")(
+                delayed(_capture_one)(learner, x, y, tr, i, dummy, last) for i, tr in jobs)
+            for k, (i, value, row, snapshot) in enumerate(results, 1):
+                pred[i], processed[i] = value, row
+                if i == last:
+                    last_input = snapshot
+                if self.logger is not None:
+                    self.logger.logDebug(f"OOS progress: {k / len(jobs):.1%}")
+        self._finish_export(train, last_input, test, processed[test])
+        return self._result(df, test, y, pred[test])
+
+    def _sync_paths(self, runner):
+        self.last_oos_audit = runner.last_oos_audit
+        self.last_dataset_path = runner.last_dataset_path
+        self.last_full_dataset_path = runner.last_full_dataset_path
+        self.last_base_dataset_path = runner.last_base_dataset_path
 
     def _call(self, method, survey, variables, base, nMonth, cutoff, **kw):
         # Локальная копия: не изменяем self.learner или объект базы даже при ошибке.
@@ -179,9 +285,15 @@ class RidgeEmbeddingRegressionService(SurveyRegressionService):
         runner._expected = pending[1] if base and pending and pending[0] == key else None
         try:
             out = method(runner, survey, spec, useBaseLearner=base, nMonth=nMonth, **kw)
+            if not base and hasattr(runner, "_export"):
+                df, _, _, _, _, mode, audit = runner._export
+                if mode == "fixed":
+                    runner._finish_export(np.flatnonzero(audit.status == "train"), learner.train_input,
+                                          np.flatnonzero(audit.status == "test"), learner.test_input)
+                else:
+                    runner._finish_export(np.arange(len(df)), learner.train_input)
         finally:
-            self.last_oos_audit = runner.last_oos_audit
-            self.last_dataset_path = runner.last_dataset_path
+            self._sync_paths(runner)
         if not base:
             self._pending = (key, runner._snapshot)
         return out
@@ -211,11 +323,10 @@ class RidgeEmbeddingRegressionService(SurveyRegressionService):
             return SurveyRegressionService.fit_pair_oos(
                 runner, survey, full, base, nMonth=nMonth, cutoff_date=cutoff_date)
         finally:
-            self.last_oos_audit = runner.last_oos_audit
-            self.last_dataset_path = runner.last_dataset_path
+            self._sync_paths(runner)
 
     def diagnose_oos(self, survey, vars, nMonth=1, cutoff_date=None):
-        if any(c.startswith("X_emb_") for c in vars[0]):
+        if any(_vector(c) for c in vars[0]):
             vars, _ = self._full(vars)
         return super().diagnose_oos(survey, vars, nMonth, cutoff_date)
 
