@@ -47,7 +47,7 @@ forecasting_data_types = ['embeddings']#|survey|embeddings|survey_embeddings|dis
 
 #modellingResults = [modellingResults[x] for x in idx]
 
-nonDates =('None dates', {'QWEN 3.6': None, 'QWEN 3.8': None, 'Gemma 3': None, 'LLama 70b': None, 'DatedGPT 1.5b': None, 'PITGPT 4b': None, 'Chrono 1.5b': None})
+nonDates =('None dates', {'QWEN 3.6': None, 'QWEN 3.8': None, 'Gemma 3': None, 'LLama 70b': None, 'DatedGPT 1.5b': None, 'PITGPT 4b': None, 'Chrono 1.5b': None, 'Random': None})
 eqCutoffs = ('Equal cutoffs 2025-06-01', {'QWEN 3.6': np.datetime64('2025-06-01'), 'QWEN 3.8': np.datetime64('2025-06-01'), 'Gemma 3': np.datetime64('2025-06-01'), 'LLama 70b': np.datetime64('2025-06-01')})
 diffCutoffs = ('Different cutoffs', {'QWEN 3.6': np.datetime64('2025-06-01'), 'QWEN 3.8': np.datetime64('2025-06-01'), 'Gemma 3': np.datetime64('2024-09-01'), 'LLama 70b': np.datetime64('2024-01-01')})
 #cutoff_dates = [nonDates, eqCutoffs, diffCutoffs]
