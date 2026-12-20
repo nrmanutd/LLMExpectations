@@ -13,7 +13,7 @@ def getTotalNumberOfTokens(modelKey) -> int:
         return 4096
 
     if 'random' in modelKey:
-        dim = modelKey.replace('Random ', '')
+        dim = modelKey.replace('Random ', '').replace(' (random, 7d)', '')
         return int(dim)
 
     raise ValueError(f'Incorrect modelKey {modelKey} for context')
