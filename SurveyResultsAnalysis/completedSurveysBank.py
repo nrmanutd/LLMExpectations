@@ -62,6 +62,8 @@ def getModelName(name: str):
                 return 'Chrono 1.5b'
         if name == 'datedgpt':
                 return 'DatedGPT 1.5b'
+        if name == 'random_4096' or name == 'random_1536' or name == 'random_2048':
+                return name.replace('r', 'R').replace('_', ' ')
         raise ValueError(f'Incorrect model type: {name}')
 
 def getPromptType(prompt: str):
@@ -71,6 +73,8 @@ def getPromptType(prompt: str):
                 return 'news emb'
         if prompt == 'harddata_only':
                 return 'hard data emb'
+        if prompt == 'random':
+                return 'random'
 
         raise ValueError(f'Incorrect prompt type: {prompt}')
 
