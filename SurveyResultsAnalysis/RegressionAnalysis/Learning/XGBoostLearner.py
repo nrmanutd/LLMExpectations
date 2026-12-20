@@ -18,11 +18,14 @@ class XGBoostLearner(BaseLearner):
         x_train = x_train.astype(np.float32)
 
         model = XGBRegressor(
-            n_estimators=500,
-            learning_rate=0.05,
-            max_depth=6,
-            subsample=0.8,
-            colsample_bytree=0.8,
+            n_estimators=100,
+            learning_rate=0.03,
+            max_depth=2,
+            min_child_weight=5,
+            subsample=0.9,
+            colsample_bytree=1.0,
+            reg_lambda=5.0,
+            reg_alpha=0.0,
             tree_method="hist",
             n_jobs=1,
             random_state=42,
