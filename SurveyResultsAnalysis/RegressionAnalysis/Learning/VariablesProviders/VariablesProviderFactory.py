@@ -12,6 +12,10 @@ def getTotalNumberOfTokens(modelKey) -> int:
     if 'PIT' in modelKey:
         return 4096
 
+    if 'random' in modelKey:
+        dim = modelKey.replace('random_', '')
+        return int(dim)
+
     raise ValueError(f'Incorrect modelKey {modelKey} for context')
 
 class VariablesProviderFactory:
@@ -21,7 +25,7 @@ class VariablesProviderFactory:
             return SurveyVariableProvider(['X3'])
 
         if 'embeddings' in dataType:
-            if 'DatedGPT' not in modelKey and 'Chrono' not in modelKey and 'PIT' not in modelKey:
+            if 'DatedGPT' not in modelKey and 'Chrono' not in modelKey and 'PIT' not in modelKey and 'random' not in modelKey:
                 raise ValueError(f'Embeddings are not supported for modelKey {modelKey}')
 
             result = []

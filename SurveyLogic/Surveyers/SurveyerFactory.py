@@ -9,6 +9,7 @@ from SurveyLogic.Surveyers.LocalModelSurveyers.ChronoGPTSurveyer import ChronoGP
 from SurveyLogic.Surveyers.LocalModelSurveyers.ChronoLogic.ChronoGPTSurveyer import ChronoGPTSurveyer2
 from SurveyLogic.Surveyers.LocalModelSurveyers.DatedGPTSurveyer import DatedGPTSurveyer
 from SurveyLogic.Surveyers.LocalModelSurveyers.PITSurveyer import PITSurveyer
+from SurveyLogic.Surveyers.RandomSurveyer import RandomSurveyer
 from SurveyLogic.Surveyers.StubSurveyer import StubSurveyer
 
 
@@ -43,6 +44,10 @@ class SurveyerFactory(ABC):
             return self.createPITSurveyer()
         else:
             raise ValueError(f'Incorrect model name: {model}')
+
+    def createRandomSurveyer(self, model: str):
+        embeddingDim = int(model.replace('random_', ''))
+        return RandomSurveyer(embeddingDim)
 
     def createStubSurveyer(self) -> BaseSurveyer:
         return StubSurveyer()
