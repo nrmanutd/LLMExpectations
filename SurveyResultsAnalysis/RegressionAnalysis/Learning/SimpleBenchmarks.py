@@ -76,27 +76,6 @@ class HistoricalMeanLearner(BaseLearner):
         return np.full(len(x_test), model, dtype=np.float64)
 
 
-class RandomWalkLearner(BaseLearner):
-    """Прогноз уровня = последнее известное значение из x_test, НЕ y_train[-1].
-
-    Для ИО в уровнях укажите lag_index=cols.index('X01').
-    Для CPI на h месяцев используйте make_benchmarks: X01 не равен CPI за h месяцев.
-    """
-    def __init__(self, isDummy=False, *, lag_index=0):
-        self.isDummy = isDummy
-        self.lag_index = _index(lag_index)
-
-    def train(self, x_train, y_train):
-        _vector(y_train)
-        x = np.asarray(x_train)
-        if x.ndim != 2 or x.shape[1] <= self.lag_index:
-            raise ValueError("Проверьте lag_index и состав x_train.")
-        return self.lag_index
-
-    def test(self, model, x_test):
-        return _column(x_test, model)
-
-
 _MEAN = "X_benchmark_mean"
 _RW = "X_benchmark_rw"
 

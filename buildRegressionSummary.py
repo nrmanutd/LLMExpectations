@@ -33,8 +33,8 @@ bucketSize = 3
 #idx = [6, 31, 30, 36, 32, 33, 34, 35]
 #idx = [-x + len(modellingResults) - 1 for x in range(9)]
 
-#data_type = 'hard_data'
-data_type = 'only_new_data (2)'
+data_type = 'hard_data'
+#data_type = 'only_new_data (2)'
 
 featuresDescriptionPath = Path('data/LLMSurveys_Configurations_harddata.xlsx')
 
@@ -43,7 +43,7 @@ featuresDescriptionPath = Path('data/LLMSurveys_Configurations_harddata.xlsx')
 #featuresDescriptionPath = Path('data/LLMSurveys_Configurations.xlsx')
 #idx = range(len(modellingResults))
 
-forecasting_data_types = ['survey']#|survey|embeddings|survey_embeddings|distributions
+forecasting_data_types = ['embeddings']#|survey|embeddings|survey_embeddings|distributions
 
 #modellingResults = [modellingResults[x] for x in idx]
 
@@ -62,7 +62,7 @@ useDelta = [False]
 useOOS = [True]
 useExpandingOOS = [True]
 useDummy = [True]
-variables = ['CPI']
+variables = ['IE']
 
 #learnersNames = ['ARX(1)', 'ARX(2)', 'ARX(3)']
 #learnersNames = ['AR(2)', 'ARX(2)', 'Ridge', 'XGBoost']
@@ -70,7 +70,7 @@ variables = ['CPI']
 #learnersNames = ['AR(2)', 'XGBoost', 'Ridge']
 #learnersNames = ['AR(2)', 'XGBoost', 'XGBoostHS']
 #learnersNames = ['ARRidge(2)', 'XGBoost']#, 'XGBoostHS']
-learnersNames = ['AR(2)']
+learnersNames = ['XGBoost']
 
 #learnersNames = ['XGBoost', 'XGBoostHS']
 #learnersNames = ['ARX(2)', 'XGBoost', 'XGBoostHS']

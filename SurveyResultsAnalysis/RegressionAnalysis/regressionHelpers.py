@@ -7,7 +7,9 @@ from SurveyResultsAnalysis.RegressionAnalysis.Learning.ARLearner import ARLearne
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.ARRidgeLearner import ARRidgeLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.ARXLearner import ARXLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.ElasticNetLearner import ElasticNetLearner
+from SurveyResultsAnalysis.RegressionAnalysis.Learning.RandomWalkLearner import RandomWalkLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.RidgeLearner import RidgeLearner
+from SurveyResultsAnalysis.RegressionAnalysis.Learning.SimpleBenchmarks import HistoricalMeanLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.AllVariablesProvider import \
     AllVariablesProvider
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.CompositeVariablesProvider import \
@@ -145,6 +147,14 @@ def getLearner(isDelta: bool, isDummy: bool, featuresMatrix, learnerType: str, d
             variablesProvider = getallHardAndLags(2, isDelta, featuresMatrix)
 
         learner = RidgeLearner(isDummy)
+        baseLearner = learner
+    elif learnerType == 'RW':
+        variablesProvider = RegressionVariablesProvider(isDelta, 2)
+        learner = RandomWalkLearner(isDummy)
+        baseLearner = learner
+    elif learnerType == 'HM':
+        variablesProvider = RegressionVariablesProvider(isDelta, 2)
+        learner = HistoricalMeanLearner(isDummy)
         baseLearner = learner
     else:
         raise ValueError(f'Incorrect learner type {learnerType}')
