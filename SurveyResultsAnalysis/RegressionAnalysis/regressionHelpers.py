@@ -153,7 +153,7 @@ def getLearner(isDelta: bool, isDummy: bool, featuresMatrix, learnerType: str, d
         baseLearner = learner
     elif learnerType == 'RW':
         variablesProvider = RegressionVariablesProvider(isDelta, 2)
-        learner = RandomWalkLearner(isDummy)
+        learner = RandomWalkLearner(isDummy=isDummy)
         baseLearner = learner
     elif learnerType == 'HM':
         variablesProvider = RegressionVariablesProvider(isDelta, 2)

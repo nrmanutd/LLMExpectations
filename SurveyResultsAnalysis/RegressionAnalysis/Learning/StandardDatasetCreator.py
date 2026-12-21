@@ -44,6 +44,11 @@ class StandardDatasetCreator(BaseDatasetCreator):
     CPI: по умолчанию D = первое число после опроса, цель — накопленная
     инфляция за nMonth - 1 полных месяцев с месяца D включительно.
     Даты — локальные, без часового пояса. См. README.md.
+
+    shuffleHardData=False: обычная выборка. True: общая случайная перестановка
+    строк блока _extras. "reverse": первая дата меняется с последней и т.д.
+    Оба режима используют весь отобранный период, включая будущее: только
+    для placebo. При одинаковом наборе дат и seed перестановка воспроизводима.
     """
     def __init__(self, inflationExpectations, inflationProvider, usdrubRateProvider,
                  keyRateProvider, inflationExpectationsProvider, embeddings, distributions,
@@ -52,7 +57,16 @@ class StandardDatasetCreator(BaseDatasetCreator):
                  cpiReleaseDates=None, ieReleaseDates=None, cpiLastMonth=None,
                  surveyLeadDays=7, requireReleaseDates=False,
                  cpiMode="month_start", cpiFeatureScale="annualized",
-                 cpiDuplicatePolicy="latest", cpiMonthAnchor="survey"):
+                 cpiDuplicatePolicy="latest", cpiMonthAnchor="survey",
+                 shuffleHardData: bool | str = False, shuffleSeed: int = 42):
+        if not isinstance(shuffleHardData, (bool, np.bool_)) and not (
+                isinstance(shuffleHardData, str) and shuffleHardData == "reverse"):
+            raise ValueError('shuffleHardData: False, True или "reverse"')
+        if (isinstance(shuffleSeed, (bool, np.bool_))
+                or not isinstance(shuffleSeed, (int, np.integer)) or shuffleSeed < 0):
+            raise ValueError("shuffleSeed должен быть целым >= 0")
+        self.shuffleHardData = shuffleHardData
+        self.shuffleSeed = int(shuffleSeed)
         if cpiDuplicatePolicy not in ("latest", "error"):
             raise ValueError("cpiDuplicatePolicy: latest или error")
         if cpiMonthAnchor not in ("survey", "wave"):
@@ -252,6 +266,7 @@ class StandardDatasetCreator(BaseDatasetCreator):
             return np.nan if pd.isna(val) else float(val)
 
         rows, skipped = [], Counter()
+        hard_columns = ()
         if len(survey) > len(origins):
             skipped["superseded_CPI_survey"] = len(survey) - len(origins)
         emb_cols = [(v, int(v.removeprefix("X_emb_"))) for v in variables if v.startswith("X_emb_")]
@@ -338,7 +353,13 @@ class StandardDatasetCreator(BaseDatasetCreator):
                 continue
             if "X3" in names and not np.isfinite(row["X3"]):
                 raise ValueError(f"{d}: нет значения X3. Согласуйте выборку базы и Survey.")
-            self._extras(row, names, d, cpi_last, ie_last, feature, released, ie)
+            # Переставляем только то, что создаёт _extras, включая source_X*.
+            # Лаги, X7, Survey и векторы LLM формируются отдельно.
+            extras = {}
+            self._extras(extras, names, d, cpi_last, ie_last, feature, released, ie)
+            if not rows:
+                hard_columns = tuple(extras)
+            row.update(extras)
             if emb_cols:
                 self._add_vector(row, s, self.embeddings, emb_cols, "embeddings")
             if dist_cols:
@@ -352,7 +373,37 @@ class StandardDatasetCreator(BaseDatasetCreator):
         if not rows:
             raise ValueError(f"Нет доступных строк для h={h}: {self.last_diagnostics}")
 
-        return pd.DataFrame(rows)
+        df = pd.DataFrame(rows)
+        if self.shuffleHardData:
+            self._shuffle_hard_data(df, hard_columns)
+        return df
+
+    def _shuffle_hard_data(self, df, columns):
+        """Меняет блок Hard Data на месте, не меняя порядок прогнозных дат."""
+        features = [c for c in columns if c.startswith("X")]
+        self.last_diagnostics["shuffled_features"] = features
+        if not features:
+            # Допускаем парный расчёт с базой, в которой есть только лаги.
+            return
+        n = len(df)
+        if self.shuffleHardData == "reverse":
+            order = np.arange(n - 1, -1, -1)
+        else:
+            # Новый локальный генератор на каждый вызов: база и полная
+            # спецификация используют одну перестановку на одной сетке дат.
+            order = np.random.default_rng(self.shuffleSeed).permutation(n)
+        # .array исключает обратное выравнивание pandas по исходному индексу
+        # и сохраняет типы Period[M] и datetime у служебных полей.
+        for col in columns:
+            df[col] = df[col].array.take(order)
+        df["hard_data_source_date"] = df["D"].array.take(order)
+        df["hard_data_from_future"] = df["hard_data_source_date"] > df["D"]
+        self.last_diagnostics.update(
+            shuffle_mode="reverse" if self.shuffleHardData == "reverse" else "random",
+            shuffle_seed=None if self.shuffleHardData == "reverse" else self.shuffleSeed,
+            hard_data_moved=int(np.count_nonzero(order != np.arange(n))),
+            hard_data_from_future=int(df["hard_data_from_future"].sum()),
+        )
 
     def _extras(self, row, names, d, cpi_last, ie_last, feature, released, ie):
         for key, unit, count in (("X11","Days",1),("X12","Weeks",1),("X13","Weeks",2),

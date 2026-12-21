@@ -36,6 +36,7 @@ bucketSize = 3
 
 data_type = 'hard_data'
 #data_type = 'only_new_data (2)'
+shuffleHD = True
 
 featuresDescriptionPath = Path('data/LLMSurveys_Configurations_harddata.xlsx')
 
@@ -73,7 +74,7 @@ variables = ['IE']
 #learnersNames = ['AR(2)', 'XGBoost', 'Ridge']
 #learnersNames = ['AR(2)', 'XGBoost', 'XGBoostHS']
 #learnersNames = ['ARRidge(2)', 'XGBoost']#, 'XGBoostHS']
-learnersNames = ['XGBoostRW']
+learnersNames = ['XGBoost']
 
 #learnersNames = ['XGBoost', 'XGBoostHS']
 #learnersNames = ['ARX(2)', 'XGBoost', 'XGBoostHS']
@@ -163,7 +164,7 @@ for i_learner in range(len(learnersNames)):
                                                                                 keyRateProvider,
                                                                                 inflationExpectationsProvider, embeddings, distributions, var,
                                                                                 isDelta, isDummy,
-                                                                                datesToExclude)
+                                                                                datesToExclude, shuffleHardData=shuffleHD)
 
                                         if var == 'CPI':
                                             dataSetCreator = StandardDatasetCreator(
@@ -174,15 +175,15 @@ for i_learner in range(len(learnersNames)):
                                                 cpiMode="month_start", cpiLastMonth="2026-09",
                                             )
 
-                                        #surveyRegressionService = SurveyRegressionService(dataSetCreator, learner, baseLearner, logger)
-                                        surveyRegressionService = RWXGBoostIERegressionService(
-                                            dataSetCreator,
-                                            logger,
-                                            base_mode=baseMode,
-                                            weight=1.0,
-                                            n_jobs=-1,
-                                            embeddings_only=embeddingsOnly
-                                        )
+                                        surveyRegressionService = SurveyRegressionService(dataSetCreator, learner, baseLearner, logger)
+                                        #surveyRegressionService = RWXGBoostIERegressionService(
+                                        #    dataSetCreator,
+                                        #    logger,
+                                        #    base_mode=baseMode,
+                                        #    weight=1.0,
+                                        #    n_jobs=-1,
+                                        #    embeddings_only=embeddingsOnly
+                                        #)
                                         if averagingMode:
                                             surveyRegressionService = MultipleSurveyRegressionService(
                                                 surveyRegressionService)
@@ -238,7 +239,7 @@ for i_learner in range(len(learnersNames)):
                                             if not isOOS:
                                                 adjRSquared[curIIdx, curJIdx] = res['adjRSquared']
 
-                                    filePrefix = f'{outputFolder}/{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_fd={forecasting_data}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{baseMode}_{embeddingsOnly}_{learnerName}_xgr_({dimY})'
+                                    filePrefix = f'{outputFolder}/{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_fd={forecasting_data}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{baseMode}_{embeddingsOnly}_{learnerName}_shd_{shuffleHD}_xgr_({dimY})'
                                     saveMatricesToExcel(matrices, headers, filePrefix, row_names, col_names, green_max_flags, featuresMatrix)
 
                                     targetFilePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_{'dummy' if isDummy else 'no_dummy'}_xgr'
