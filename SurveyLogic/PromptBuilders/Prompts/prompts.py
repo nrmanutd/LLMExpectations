@@ -5,6 +5,7 @@ inflationPath = 'data/Inflation'
 politicsPath = 'data/Politics'
 newsPath = 'data/News'
 newsPathEn = 'data/NewsEn'
+newsCBRPathEn = 'data/NewsCBREn'
 anonymizedNewsPath = 'data/AnonymizedNews'
 
 systemPrompt = Path(f'{promptsPath}/systemPromptTemplate_v1.txt').read_text(encoding="utf-8")

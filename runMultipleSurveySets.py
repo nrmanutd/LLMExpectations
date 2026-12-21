@@ -25,10 +25,10 @@ surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDa
 #surveyDates = getDatesRowWithMonthlyStep('2020.12.01', '2021.01.01')
 #surveyDates = getDatesRowWithWeeklyStep('2022.03.12', '2022.05.07')
 
-#models = ['datedgpt', 'chrono', 'pit']
+models = ['pit', 'chrono', 'datedgpt']
 #models = ['datedgpt', 'chrono']
 #models = ['pit']
-models = ['random_2048', 'random_1536', 'random_4096']
+#models = ['random_2048', 'random_1536', 'random_4096']
 
 cfgNewsAndData = ExperimentsConfiguration(
     useMarkerGoods=True,
@@ -53,12 +53,12 @@ randomCfg = ExperimentsConfiguration()
 cfgs = [
     #(cfgNewsAndData, 'news_harddata'),
     #(cfgData, 'harddata_only'),
-    #(cfgNews, 'news_only'),
-    (randomCfg, 'random')
+    (cfgNews, 'news_only'),
+    #(randomCfg, 'random')
 ]
 
-#periods = ['1 week', '1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '1 year']
-periods = [ '1 week', '1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '1 year', '1.5 years', '2 years', '3 years']
+periods = ['1 week', '1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '1 year']
+#periods = [ '1 week', '1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '1 year', '1.5 years', '2 years', '3 years']
 #periods = ['4 months', '5 months', '6 months', '1 year', '1.5 years', '2 years', '3 years']
 #periods = ['1.5 years', '2 years', '3 years']
 #periods = ['2 months']
@@ -68,7 +68,7 @@ for j in range(len(models)):
         for k in range(len(periods)):
             currentPeriod = periods[k]
             currentModel = models[j]
-            experimentUniqueName=f'local_{currentModel}_llm_emb_{cfgs[i][1]}_{offsetDays}d_{currentPeriod}'
+            experimentUniqueName=f'local_{currentModel}_llm_cbr_emb_{cfgs[i][1]}_{offsetDays}d_{currentPeriod}'
             cfg = cfgs[i][0]
             cfg.InflationExpectationsPeriod = currentPeriod
 
@@ -80,7 +80,7 @@ for j in range(len(models)):
             systemPromptBuilder, promptBuilder = factory.createCustomPromptBuilder(cfg)
 
             surveyerFactory = SurveyerFactory(logger)
-            surveyer = surveyerFactory.createRandomSurveyer(currentModel)
+            surveyer = surveyerFactory.createLocalLLMSurveyer(currentModel)
 
             surveySerializer = SurveySerializer(resultsFolder)
 

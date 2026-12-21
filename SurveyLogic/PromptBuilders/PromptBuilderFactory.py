@@ -84,7 +84,7 @@ class PromptBuilderFactory:
         self.stateEconomyContextPromptBuilder = StateEconomyContextPromptBuilder(prompts.stateEconomyPrompt, self.currencyProvider)
 
         self.politicsProvider = MonthlyFromFilePromptBuilder(prompts.politicsPath)
-        self.newsProvider = MonthlyFromFilePromptBuilder(prompts.newsPathEn if self.promptLanguage == 'en' else prompts.newsPath)
+        self.newsProvider = MonthlyFromFilePromptBuilder(prompts.newsCBRPathEn if self.promptLanguage == 'en' else prompts.newsPath)
         self.anonymizedNewsProvider = MonthlyFromFilePromptBuilder(prompts.anonymizedNewsPath)
 
         self.taskPromptBuilder = TaskPromptBuilder(prompts.taskPrompt)
