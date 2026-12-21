@@ -7,6 +7,7 @@ from SurveyResultsAnalysis.RegressionAnalysis.Learning.ARLearner import ARLearne
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.ARRidgeLearner import ARRidgeLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.ARXLearner import ARXLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.ElasticNetLearner import ElasticNetLearner
+from SurveyResultsAnalysis.RegressionAnalysis.Learning.RWXGBoostLearner import RWXGBoostLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.RandomWalkLearner import RandomWalkLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.RidgeLearner import RidgeLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.SimpleBenchmarks import HistoricalMeanLearner
@@ -96,6 +97,8 @@ def getLearner(isDelta: bool, isDummy: bool, featuresMatrix, learnerType: str, d
             learner = XGBoostLearner(isDummy)
         elif learnerType == 'XGBoostHS':
             learner = XGBoostHyperparametersLearner(isDummy)
+        elif learnerType == 'XGBoostRW':
+            learner = RWXGBoostLearner(feature_names=['X01'])#заглушка
         else:
             raise ValueError(f'Unknown learner type: {learnerType}')
 
