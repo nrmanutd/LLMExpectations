@@ -21,7 +21,7 @@ class XGBoostLearner(BaseLearner):
             n_estimators=100,
             learning_rate=0.03,
             max_depth=2,
-            min_child_weight=5,
+            min_child_weight=1,
             subsample=0.9,
             colsample_bytree=1.0,
             reg_lambda=5.0,
