@@ -8,7 +8,7 @@ from SurveyResultsAnalysis.RegressionAnalysis.ForecastRobustness import Forecast
 
 
 def process_one_j(j, survey, surveyRegressionService: BaseSurveyRegressionService, targetModelVariables, baseModelVariables,
-                  isOOS, isExpandingOOS, cutoff_date, nStepsAhead, logger: BaseLogger):
+                  isOOS, isExpandingOOS, cutoff_date, nStepsAhead, calculateJustLLM, logger: BaseLogger):
     curNMonth = nStepsAhead[j]
     logger.logDebug(f'nStepsAhead = {curNMonth}...')
 
@@ -26,7 +26,7 @@ def process_one_j(j, survey, surveyRegressionService: BaseSurveyRegressionServic
     logger.logDebug(f'Finished training for nStepsAhead = {curNMonth}...')
 
     e_llm = ty - tr
-    e_base = by - br
+    e_base = by - br if not calculateJustLLM else e_llm
     llm_rmse = np.sqrt(np.mean(e_llm**2))
 
     if len(e_llm) < 10:

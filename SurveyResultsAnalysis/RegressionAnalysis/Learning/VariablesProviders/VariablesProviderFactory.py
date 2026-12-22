@@ -12,6 +12,10 @@ def getTotalNumberOfTokens(modelKey) -> int:
     if 'PIT' in modelKey:
         return 4096
 
+    if 'RandomGen' in modelKey:
+        dim = modelKey.replace('RandomGen ', '').replace(' (random, 7d)', '')
+        return int(dim)
+
     if 'random' in modelKey:
         dim = modelKey.replace('Random ', '').replace(' (random, 7d)', '')
         return int(dim)

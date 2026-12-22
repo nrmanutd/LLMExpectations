@@ -98,7 +98,7 @@ def readSurveysWithAheadPeriodQuestion():
                     key = f'{getModelName(currentModel)} ({getPromptType(currentPromptType)}, 7d)'
                     result.append((experimentUniqueName, key, currentPeriod))
 
-        return result
+        return result, 'news_hard'
 
 def readSurveysWithCBRNews():
         models = ['datedgpt', 'chrono', 'pit']
@@ -119,4 +119,26 @@ def readSurveysWithCBRNews():
                     key = f'{getModelName(currentModel)} ({getPromptType(currentPromptType)}, 7d)'
                     result.append((experimentUniqueName, key, currentPeriod))
 
-        return result
+        return result, 'cbr'
+
+def generateRandomEmbeddings(count: int = 100):
+        #models = ['datedgpt', 'chrono', 'pit']
+        models = ['random_4096']#, 'random_1536', 'random_2048']
+        cfgs = ['random']
+        periods = ['1 week', '1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '1 year']
+
+        result = []
+        for i in range(len(models)):
+            for j in range(len(cfgs)):
+                for k in range(len(periods)):
+                        for l in range(count):
+                            currentModel = models[i]
+                            currentPeriod = periods[k]
+                            currentPromptType = cfgs[j]
+                            experimentUniqueName = f'local_{currentModel}_llm_emb_{currentPromptType}_-6d_{currentPeriod}'
+
+                            modelName = currentModel.replace('random_', 'RandomGen ')
+                            key = f'{modelName} ({getPromptType(currentPromptType)}, 7d)'
+                            result.append((experimentUniqueName, key, currentPeriod))
+
+        return result, 'random'

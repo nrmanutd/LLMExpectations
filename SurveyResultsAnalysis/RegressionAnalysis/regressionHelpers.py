@@ -22,7 +22,7 @@ from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.Variab
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.XGBoostLearner import XGBoostLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.XGBoostLearner_Optuna import XGBoostHyperparametersLearner
 from SurveyResultsAnalysis.helpers import load_pdtable, aggregate_survey, \
-    load_pdtable_only_12m_expectations_from_localLLM
+    load_pdtable_only_12m_expectations_from_localLLM, load_pdtable_random_only_12m_expectations_from_localLLM
 
 
 def _load_one(rootFolder: Path, singleSurvey, cutoffDate: str):
@@ -33,11 +33,14 @@ def _load_one(rootFolder: Path, singleSurvey, cutoffDate: str):
 
     if 'QWEN' in name or 'LLama' in name or 'Gemma' in name:
         s = load_pdtable(f, cutoffDate)
+    elif 'RandomGen' in name:
+        dim = int(name.replace('RandomGen ', '').replace(' (random, 7d)', ''))
+        s = load_pdtable_random_only_12m_expectations_from_localLLM(f, cutoffDate, embedding_dim=dim)
     else:
         s = load_pdtable_only_12m_expectations_from_localLLM(f, cutoffDate)
 
     s = aggregate_survey(s)
-    s.to_excel(f'survey_{name}.xlsx')
+    #s.to_excel(f'survey_{name}.xlsx')
     return folder, s
 
 def loadSurveyResults(rootFolder: Path, surveyResults, cutoffDate: str, max_workers: int = 12):

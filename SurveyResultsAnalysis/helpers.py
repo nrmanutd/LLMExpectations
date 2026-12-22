@@ -149,6 +149,64 @@ def load_pdtable(folder: Path, cutoffDate: str):
         if tmp_dir is not None:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
+def load_pdtable_random_only_12m_expectations_from_localLLM(
+    folder: Path,
+    cutoffDate: str,
+    embedding_dim: int = 384,
+    seed: int | None = None,
+):
+    work_folder, tmp_dir = _resolve_work_folder(folder)
+
+    try:
+        files = os.listdir(work_folder)
+        files = [f for f in files if os.path.isfile(os.path.join(work_folder, f))]
+        files = [f for f in files if f.endswith('.json')]
+
+        rng = np.random.default_rng(seed)
+
+        # дата из имени файла: "06.09.2023_10860.0.json" -> "06.09.2023"
+        date_pattern = re.compile(r'^(\d{2}\.\d{2}\.\d{4})')
+
+        # сетка значений распределения: от -10 до 100 с шагом 1 -> 111 значений
+        dist_grid = np.arange(-10.0, 101.0, 1.0)
+        n_dist = len(dist_grid)  # 111
+
+        rows = []
+        for file in files:
+            m = date_pattern.match(file)
+            if m is None:
+                continue
+            file_date = datetime.strptime(m.group(1), "%d.%m.%Y")
+
+            expectedInflation = float(rng.uniform(low=0.0, high=20.0))
+
+            # 111 случайных чисел (сырое распределение по сетке -10..100)
+            dist_vals = rng.normal(loc=0.0, scale=1.0, size=n_dist).astype(np.float64)
+            distribution = [float(x) for x in dist_vals]
+
+            embedding = rng.normal(
+                loc=0.0,
+                scale=1.0,
+                size=embedding_dim,
+            ).astype(np.float32)
+
+            rows.append({
+                'date': file_date,
+                'expected_12m': expectedInflation,
+                'distibution': distribution,
+                'embeddings': [float(x) for x in embedding],
+            })
+
+        cutoff = datetime.strptime(cutoffDate, "%Y.%m.%d")
+        df = pd.DataFrame(rows)
+
+        if df.empty:
+            return df
+
+        return df.loc[df["date"] > cutoff].reset_index(drop=True)
+    finally:
+        if tmp_dir is not None:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
 def load_pdtable_only_12m_expectations_from_localLLM(folder: Path, cutoffDate: str):
     work_folder, tmp_dir = _resolve_work_folder(folder)

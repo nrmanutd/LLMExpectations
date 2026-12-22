@@ -17,7 +17,7 @@ from SurveyResultsAnalysis.RegressionAnalysis.regressionHelpers import loadSurve
     transformInputSurveys
 from SurveyResultsAnalysis.RegressionAnalysis.statisticsHelpers import process_one_j
 from SurveyResultsAnalysis.completedSurveysBank import completedSurveys, readSurveysWithAheadPeriodQuestion, \
-    readSurveysWithCBRNews
+    readSurveysWithCBRNews, generateRandomEmbeddings
 from SurveyResultsAnalysis.helpers import load_from_official_statistics, saveMatricesToExcel, getFeaturesDescriptions, \
     copy_sheet_into_target
 
@@ -27,31 +27,22 @@ logger = SimpleLogger()
 
 #modellingResults = completedSurveys
 #modellingResults = readSurveysWithAheadPeriodQuestion()
-modellingResults = readSurveysWithCBRNews()
+#modellingResults = readSurveysWithCBRNews()
+modellingResults, surveyType = generateRandomEmbeddings(10)
 
-averagingMode = False
-bucketSize = 3
-
-#idx = [6, 31, 30, 21, 26, 28, 32, 33, 34]
-#idx = [6, 31, 30, 36, 32, 33, 34, 35]
-#idx = [-x + len(modellingResults) - 1 for x in range(9)]
-
-data_type = 'hard_data'
-#data_type = 'only_new_data (2)'
-shuffleHD = False
-
-featuresDescriptionPath = Path('data/LLMSurveys_Configurations_harddata.xlsx')
-
-#data_type = 'custom_data'
-
-#featuresDescriptionPath = Path('data/LLMSurveys_Configurations.xlsx')
-#idx = range(len(modellingResults))
-
+data_type = 'hard_data' #'only_new_data (6)'|'custom_data'
 forecasting_data_types = ['embeddings']#|survey|embeddings|survey_embeddings|distributions
+variables = ['IE']
+calculateJustLLm = True
+learnersNames = ['XGBoost']
+
+shuffleHD = False
 embeddingsOnly = True
 baseMode = 'rw'
 
-#modellingResults = [modellingResults[x] for x in idx]
+averagingMode = False
+bucketSize = 3
+featuresDescriptionPath = Path('data/LLMSurveys_Configurations_harddata.xlsx')#featuresDescriptionPath = Path('data/LLMSurveys_Configurations.xlsx')
 
 nonDates =('None dates', {'QWEN 3.6': None, 'QWEN 3.8': None, 'Gemma 3': None, 'LLama 70b': None, 'DatedGPT 1.5b': None, 'PITGPT 4b': None, 'Chrono 1.5b': None, 'Random': None})
 eqCutoffs = ('Equal cutoffs 2025-06-01', {'QWEN 3.6': np.datetime64('2025-06-01'), 'QWEN 3.8': np.datetime64('2025-06-01'), 'Gemma 3': np.datetime64('2025-06-01'), 'LLama 70b': np.datetime64('2025-06-01')})
@@ -68,7 +59,7 @@ useDelta = [False]
 useOOS = [True]
 useExpandingOOS = [True]
 useDummy = [True]
-variables = ['IE']
+
 
 #learnersNames = ['ARX(1)', 'ARX(2)', 'ARX(3)']
 #learnersNames = ['AR(2)', 'ARX(2)', 'Ridge', 'XGBoost']
@@ -76,10 +67,6 @@ variables = ['IE']
 #learnersNames = ['AR(2)', 'XGBoost', 'Ridge']
 #learnersNames = ['AR(2)', 'XGBoost', 'XGBoostHS']
 #learnersNames = ['ARRidge(2)', 'XGBoost']#, 'XGBoostHS']
-learnersNames = ['XGBoost']
-
-#learnersNames = ['XGBoost', 'XGBoostHS']
-#learnersNames = ['ARX(2)', 'XGBoost', 'XGBoostHS']
 
 includeDatesFilter = []
 #excludeDatesFilter = [('До 01.01.2022', '2022-01-01', '2027-02-01'), ('Без начала СВО 23.02.22-01.06.22', '2022-02-23', '2022-06-01'), ('Весь период', '2030-01-01', '2030-01-02'), ('После 01.01.2022', '2000-01-01', '2022-01-01')]
@@ -166,16 +153,7 @@ for i_learner in range(len(learnersNames)):
                                                                                 keyRateProvider,
                                                                                 inflationExpectationsProvider, embeddings, distributions, var,
                                                                                 isDelta, isDummy,
-                                                                                datesToExclude, shuffleHardData=shuffleHD)
-
-                                        if var == 'CPI':
-                                            dataSetCreator = StandardDatasetCreator(
-                                                directEstimations, inflationProvider, usdrubRateProvider,
-                                                keyRateProvider,
-                                                inflationExpectationsProvider, embeddings, distributions,
-                                                targetVariable="CPI", isDelta=isDelta, isDummy=isDummy,
-                                                cpiMode="month_start", cpiLastMonth="2026-09",
-                                            )
+                                                                                datesToExclude, cpiMode="month_start", cpiLastMonth="2026-09", shuffleHardData=shuffleHD)
 
                                         surveyRegressionService = SurveyRegressionService(dataSetCreator, learner, baseLearner, logger)
                                         #surveyRegressionService = RWXGBoostIERegressionService(
@@ -214,10 +192,13 @@ for i_learner in range(len(learnersNames)):
                                         else:
                                             currentStepsAhead = nStepsAhead.copy()
 
+                                        if var == 'CPI':
+                                            currentStepsAhead.remove(1)
+
                                         results = Parallel(n_jobs=1, backend="loky", verbose=10)(#n_jobs=-1
                                             delayed(process_one_j)(
                                                 j, survey, surveyRegressionService, targetModelVariables, baseModelVariables,
-                                                isOOS, isExpandingOOS, cutoff_date, currentStepsAhead, logger
+                                                isOOS, isExpandingOOS, cutoff_date, currentStepsAhead, calculateJustLLm, logger
                                             )
                                             for j in range(len(currentStepsAhead))
                                         )
@@ -241,8 +222,8 @@ for i_learner in range(len(learnersNames)):
                                             if not isOOS:
                                                 adjRSquared[curIIdx, curJIdx] = res['adjRSquared']
 
-                                    filePrefix = f'{outputFolder}/{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_fd={forecasting_data}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{baseMode}_{embeddingsOnly}_{learnerName}_shd_{shuffleHD}_xgr_cb_({dimY})'
+                                    filePrefix = f'{outputFolder}/{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_fd={forecasting_data}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{baseMode}_{embeddingsOnly}_{learnerName}_shd_{shuffleHD}_{surveyType}_({dimY})'
                                     saveMatricesToExcel(matrices, headers, filePrefix, row_names, col_names, green_max_flags, featuresMatrix)
 
-                                    targetFilePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_{'dummy' if isDummy else 'no_dummy'}_xgr_cb'
+                                    targetFilePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_{'dummy' if isDummy else 'no_dummy'}_{surveyType}'
                                     copy_sheet_into_target(f'{filePrefix}.xlsx', f'{outputFolder}/all_{targetFilePrefix}.xlsx')
