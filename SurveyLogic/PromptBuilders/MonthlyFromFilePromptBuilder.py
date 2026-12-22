@@ -39,7 +39,7 @@ class MonthlyFromFilePromptBuilder(BasePromptBuilder):
         # Шаблон: ищем метку, затем захватываем всё до следующей открывающей фигурной скобки
         pattern = re.compile(
             r"{" + re.escape(target_month_name) + r"}(.*?)(?=\{\w+}|$)",
-            re.DOTALL
+            re.DOTALL | re.IGNORECASE
         )
         match = pattern.search(content)
 

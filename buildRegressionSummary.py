@@ -16,7 +16,8 @@ from SurveyResultsAnalysis.RegressionAnalysis.SurveyRegressionService import Sur
 from SurveyResultsAnalysis.RegressionAnalysis.regressionHelpers import loadSurveyResults, getLearner, \
     transformInputSurveys
 from SurveyResultsAnalysis.RegressionAnalysis.statisticsHelpers import process_one_j
-from SurveyResultsAnalysis.completedSurveysBank import completedSurveys, readSurveysWithAheadPeriodQuestion
+from SurveyResultsAnalysis.completedSurveysBank import completedSurveys, readSurveysWithAheadPeriodQuestion, \
+    readSurveysWithCBRNews
 from SurveyResultsAnalysis.helpers import load_from_official_statistics, saveMatricesToExcel, getFeaturesDescriptions, \
     copy_sheet_into_target
 
@@ -25,7 +26,8 @@ outputFolder = Path('ForecastingResults')
 logger = SimpleLogger()
 
 #modellingResults = completedSurveys
-modellingResults = readSurveysWithAheadPeriodQuestion()
+#modellingResults = readSurveysWithAheadPeriodQuestion()
+modellingResults = readSurveysWithCBRNews()
 
 averagingMode = False
 bucketSize = 3
@@ -36,7 +38,7 @@ bucketSize = 3
 
 data_type = 'hard_data'
 #data_type = 'only_new_data (2)'
-shuffleHD = True
+shuffleHD = False
 
 featuresDescriptionPath = Path('data/LLMSurveys_Configurations_harddata.xlsx')
 
@@ -239,8 +241,8 @@ for i_learner in range(len(learnersNames)):
                                             if not isOOS:
                                                 adjRSquared[curIIdx, curJIdx] = res['adjRSquared']
 
-                                    filePrefix = f'{outputFolder}/{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_fd={forecasting_data}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{baseMode}_{embeddingsOnly}_{learnerName}_shd_{shuffleHD}_xgr_({dimY})'
+                                    filePrefix = f'{outputFolder}/{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_fd={forecasting_data}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{baseMode}_{embeddingsOnly}_{learnerName}_shd_{shuffleHD}_xgr_cb_({dimY})'
                                     saveMatricesToExcel(matrices, headers, filePrefix, row_names, col_names, green_max_flags, featuresMatrix)
 
-                                    targetFilePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_{'dummy' if isDummy else 'no_dummy'}_xgr'
+                                    targetFilePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_{'dummy' if isDummy else 'no_dummy'}_xgr_cb'
                                     copy_sheet_into_target(f'{filePrefix}.xlsx', f'{outputFolder}/all_{targetFilePrefix}.xlsx')

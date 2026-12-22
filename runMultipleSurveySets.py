@@ -18,15 +18,15 @@ profilesFolder = Path('./data/Target profiles')
 logger = SimpleLogger()
 #profilesCount = 100
 
-surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays, start_date=datetime.strptime('2014.01.01', '%Y.%m.%d'))
-#surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays, start_date=datetime.strptime('2021.07.01', '%Y.%m.%d'), end_date=datetime.strptime('2021.10.01', '%Y.%m.%d'))
+#surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays, start_date=datetime.strptime('2014.01.01', '%Y.%m.%d'))
+surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays, start_date=datetime.strptime('2015.12.01', '%Y.%m.%d'), end_date=datetime.strptime('2016.01.01', '%Y.%m.%d'))
 #surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays)
 
 #surveyDates = getDatesRowWithMonthlyStep('2020.12.01', '2021.01.01')
 #surveyDates = getDatesRowWithWeeklyStep('2022.03.12', '2022.05.07')
 
-models = ['pit', 'chrono', 'datedgpt']
-#models = ['datedgpt', 'chrono']
+#models = ['pit', 'chrono', 'datedgpt']
+models = ['pit']
 #models = ['pit']
 #models = ['random_2048', 'random_1536', 'random_4096']
 
@@ -57,7 +57,7 @@ cfgs = [
     #(randomCfg, 'random')
 ]
 
-periods = ['1 week', '1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '1 year']
+periods = ['1 week'] #['1 week', '1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '1 year']
 #periods = [ '1 week', '1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '1 year', '1.5 years', '2 years', '3 years']
 #periods = ['4 months', '5 months', '6 months', '1 year', '1.5 years', '2 years', '3 years']
 #periods = ['1.5 years', '2 years', '3 years']
