@@ -1,7 +1,8 @@
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed, ProcessPoolExecutor
 from pathlib import Path
 
 import pandas as pd
+from joblib import Parallel, delayed
 
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.ARLearner import ARLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.ARRidgeLearner import ARRidgeLearner
@@ -45,16 +46,27 @@ def _load_one(rootFolder: Path, singleSurvey, cutoffDate: str):
     #s.to_excel(f'survey_{name}.xlsx')
     return folder, s
 
-def loadSurveyResults(rootFolder: Path, surveyResults, cutoffDate: str, max_workers: int = 12):
-    models = {}
-    with ThreadPoolExecutor(max_workers=max_workers) as ex:
-        futures = [
-            ex.submit(_load_one, rootFolder, singleSurvey, cutoffDate)
-            for singleSurvey in surveyResults
-        ]
-        for fut in as_completed(futures):
-            name, s = fut.result()   # дождались — пишем в общий dict
-            models[name] = s
+def loadSurveyResults(rootFolder: Path, surveyResults, cutoffDate: str, max_workers: int|None = None):
+    """
+    Загружает survey-результаты параллельно через joblib/loky.
+
+    Параметры
+    ---------
+    rootFolder : Path
+    surveyResults : iterable
+        Список survey-элементов (передаётся в _load_one как singleSurvey).
+    cutoffDate : str
+    max_workers : int | None
+        None или -1 -> все ядра (n_jobs=-1 в joblib).
+    """
+    n_jobs = -1 if max_workers is None else max_workers
+
+    results = Parallel(n_jobs=n_jobs, backend="loky")(
+        delayed(_load_one)(rootFolder, singleSurvey, cutoffDate)
+        for singleSurvey in surveyResults
+    )
+
+    models = {name: s for name, s in results}
     return models
 
 def getSurveyVisualization(predictions, dates):
