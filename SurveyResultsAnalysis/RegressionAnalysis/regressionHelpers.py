@@ -31,6 +31,8 @@ def _load_one(rootFolder: Path, singleSurvey, cutoffDate: str):
 
     f = rootFolder / folder
 
+    print(f'Loading {name}')
+
     if 'QWEN' in name or 'LLama' in name or 'Gemma' in name:
         s = load_pdtable(f, cutoffDate)
     elif 'RandomGen' in name:
