@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor, as_completed, ProcessPoolExecutor
 from pathlib import Path
+import re
 
 import pandas as pd
 from joblib import Parallel, delayed
@@ -37,7 +38,8 @@ def _load_one(rootFolder: Path, singleSurvey, cutoffDate: str):
     if 'QWEN' in name or 'LLama' in name or 'Gemma' in name:
         s = load_pdtable(f, cutoffDate)
     elif 'RandomGen' in name:
-        dim = int(name.replace('RandomGen ', '').replace(' (random, 7d)', ''))
+        match = re.search(r"RandomGen\s+(\d+)_", name)
+        dim = int(match.group(1))
         s = load_pdtable_random_only_12m_expectations_from_localLLM(f, cutoffDate, embedding_dim=dim)
     else:
         s = load_pdtable_only_12m_expectations_from_localLLM(f, cutoffDate)

@@ -140,7 +140,7 @@ def generateRandomEmbeddings(count: int = 100):
                             experimentUniqueName = f'local_{currentModel}_llm_emb_{currentPromptType}_-6d_{currentPeriod}'
 
                             modelName = currentModel.replace('random_', 'RandomGen ')
-                            key = f'{modelName} ({getPromptType(currentPromptType)}, 7d)'
+                            key = f'{modelName}_{l} ({getPromptType(currentPromptType)}, 7d)'
                             result.append((experimentUniqueName, key, currentPeriod))
 
         print('Finished generating random...')

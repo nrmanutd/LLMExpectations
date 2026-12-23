@@ -57,34 +57,34 @@ cfgs = [
     #(randomCfg, 'random')
 ]
 
-periods = ['1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '1 year']
+periods = ['1 week', '1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '1 year']
 #periods = [ '1 week', '1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '1 year', '1.5 years', '2 years', '3 years']
 #periods = ['4 months', '5 months', '6 months', '1 year', '1.5 years', '2 years', '3 years']
 #periods = ['1.5 years', '2 years', '3 years']
 #periods = ['2 months']
 
+factory = PromptBuilderFactory(promptLanguage)
+surveyerFactory = SurveyerFactory(logger)
 for j in range(len(models)):
-    for i in range(len(cfgs)):
-        for k in range(len(periods)):
-            currentPeriod = periods[k]
-            currentModel = models[j]
-            experimentUniqueName=f'local_{currentModel}_llm_cbr_dates_emb_{cfgs[i][1]}_{offsetDays}d_{currentPeriod}'
-            cfg = cfgs[i][0]
-            cfg.InflationExpectationsPeriod = currentPeriod
+    currentModel = models[j]
+    surveyer = surveyerFactory.createLocalLLMSurveyer(currentModel)
 
-            resultsFolder = Path('data/SurveyResults/')/experimentUniqueName
-            copyPromptTemplatesToFolder(Path('SurveyLogic/PromptBuilders/Prompts/'), resultsFolder / 'Prompts')
+    for surveyDate in surveyDates:
+        for i in range(len(cfgs)):
+            for k in range(len(periods)):
+                currentPeriod = periods[k]
 
-            saveExperimentConfiguration(cfg, resultsFolder)
-            factory = PromptBuilderFactory(promptLanguage)
-            systemPromptBuilder, promptBuilder = factory.createCustomPromptBuilder(cfg)
+                experimentUniqueName=f'local_{currentModel}_llm_cbr_dates_emb_{cfgs[i][1]}_{offsetDays}d_{currentPeriod}'
+                cfg = cfgs[i][0]
+                cfg.InflationExpectationsPeriod = currentPeriod
 
-            surveyerFactory = SurveyerFactory(logger)
-            surveyer = surveyerFactory.createLocalLLMSurveyer(currentModel)
+                resultsFolder = Path('data/SurveyResults/')/experimentUniqueName
+                copyPromptTemplatesToFolder(Path('SurveyLogic/PromptBuilders/Prompts/'), resultsFolder / 'Prompts')
 
-            surveySerializer = SurveySerializer(resultsFolder)
+                saveExperimentConfiguration(cfg, resultsFolder)
+                systemPromptBuilder, promptBuilder = factory.createCustomPromptBuilder(cfg)
+                surveySerializer = SurveySerializer(resultsFolder)
 
-            for surveyDate in surveyDates:
                 #runner = createAsyncSurveyRunner(profilesFolder, systemPromptBuilder, promptBuilder, surveySerializer, surveyer, profilesCount, logger)
                 runner = createSingleProfileBasedAsyncRunner(profilesFolder, systemPromptBuilder, promptBuilder, surveySerializer, surveyer, logger)
                 surveyResults = asyncio.run(runner.RunSurvey(surveyDate))

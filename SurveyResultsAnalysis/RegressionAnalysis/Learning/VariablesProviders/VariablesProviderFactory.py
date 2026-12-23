@@ -1,3 +1,4 @@
+import re
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.SurveyVariableProvider import \
     SurveyVariableProvider
 
@@ -13,8 +14,9 @@ def getTotalNumberOfTokens(modelKey) -> int:
         return 4096
 
     if 'RandomGen' in modelKey:
-        dim = modelKey.replace('RandomGen ', '').replace(' (random, 7d)', '')
-        return int(dim)
+        match = re.search(r"RandomGen\s+(\d+)_", modelKey)
+        dim = int(match.group(1))
+        return dim
 
     if 'random' in modelKey:
         dim = modelKey.replace('Random ', '').replace(' (random, 7d)', '')
