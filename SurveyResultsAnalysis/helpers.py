@@ -192,7 +192,6 @@ def load_pdtable_random_only_12m_expectations_from_localLLM(
                 size=embedding_dim,
             ).astype(np.float32)
 
-            print(f'Embeddings: {embedding}')
             rows.append({
                 'date': file_date,
                 'expected_12m': expectedInflation,
