@@ -52,8 +52,8 @@ randomCfg = ExperimentsConfiguration()
 
 cfgs = [
     #(cfgNewsAndData, 'news_harddata'),
-    #(cfgData, 'harddata_only'),
-    (cfgNews, 'news_only'),
+    (cfgData, 'harddata_only'),
+    #(cfgNews, 'news_only'),
     #(randomCfg, 'random')
 ]
 

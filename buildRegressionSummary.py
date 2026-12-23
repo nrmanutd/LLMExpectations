@@ -28,13 +28,13 @@ logger = SimpleLogger()
 #modellingResults = completedSurveys
 #modellingResults = readSurveysWithAheadPeriodQuestion()
 modellingResults, surveyType = readSurveysWithCBRNews()
-#modellingResults, surveyType = generateRandomEmbeddings(3)
+#modellingResults, surveyType = generateRandomEmbeddings(100)
 
-data_type = 'hard_data' #'only_new_data (6)'|'custom_data'
+data_type = 'hard_data' #'only_new_data (6)'|only_new_data (2)|'custom_data'|hard_data
 forecasting_data_types = ['embeddings']#|survey|embeddings|survey_embeddings|distributions
 variables = ['IE']
 calculateJustLLm = False
-learnersNames = ['XGBoost']
+learnersNames = ['XGBoostHS']
 
 shuffleHD = False
 embeddingsOnly = True
@@ -59,7 +59,6 @@ useDelta = [False]
 useOOS = [True]
 useExpandingOOS = [True]
 useDummy = [True]
-
 
 #learnersNames = ['ARX(1)', 'ARX(2)', 'ARX(3)']
 #learnersNames = ['AR(2)', 'ARX(2)', 'Ridge', 'XGBoost']
