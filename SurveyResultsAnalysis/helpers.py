@@ -155,7 +155,9 @@ def load_pdtable_random_only_12m_expectations_from_localLLM(
     embedding_dim: int = 384,
     seed: int | None = None,
 ):
-    work_folder, tmp_dir = _resolve_work_folder(folder)
+    newfolder = Path(re.sub(r"_\d+(?=_-6d)", "", str(folder)))
+    print(f'Source random unique name = {folder}, new name = {newfolder}')
+    work_folder, tmp_dir = _resolve_work_folder(newfolder)
 
     try:
         files = os.listdir(work_folder)

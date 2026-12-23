@@ -137,7 +137,7 @@ def generateRandomEmbeddings(count: int = 100):
                             currentModel = models[i]
                             currentPeriod = periods[k]
                             currentPromptType = cfgs[j]
-                            experimentUniqueName = f'local_{currentModel}_llm_emb_{currentPromptType}_-6d_{currentPeriod}'
+                            experimentUniqueName = f'local_{currentModel}_llm_emb_{currentPromptType}_{l}_-6d_{currentPeriod}'
 
                             modelName = currentModel.replace('random_', 'RandomGen ')
                             key = f'{modelName}_{l} ({getPromptType(currentPromptType)}, 7d)'
