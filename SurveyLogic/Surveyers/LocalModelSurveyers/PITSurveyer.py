@@ -17,7 +17,7 @@ from SurveyLogic.Surveyers.LocalModelSurveyers.NumericProbabilityScorer import (
 )
 
 CUTOFFS = {}
-for year in [2013, 2015, 2018, 2020, 2023, 2024]:
+for year in range(2013, 2025):
     month = 11 if year == 2015 else 12
     CUTOFFS[year] = date(year, month, calendar.monthrange(year, month)[1])
 

@@ -13,6 +13,7 @@ from SurveyLogic.PromptBuilders.ContextPromptBuilders.StatePromptBuilders.StateE
     StateEconomyContextPromptBuilder
 from SurveyLogic.PromptBuilders.ContextPromptBuilders.StatePromptBuilders.StateInflationContextPromptBuilder import \
     StateInflationContextPromptBuilder
+from SurveyLogic.PromptBuilders.DatesFromFilePromptBuilder import DatesFromFilePromptBuilder
 from SurveyLogic.PromptBuilders.EnglishPromptBuilder import EnglishPromptBuilder
 from SurveyLogic.PromptBuilders.MonthlyFromFilePromptBuilder import MonthlyFromFilePromptBuilder
 from SurveyLogic.PromptBuilders.ProfileSepcificPromptBuilders.CommonProfilePromptBuilder import \
@@ -84,7 +85,9 @@ class PromptBuilderFactory:
         self.stateEconomyContextPromptBuilder = StateEconomyContextPromptBuilder(prompts.stateEconomyPrompt, self.currencyProvider)
 
         self.politicsProvider = MonthlyFromFilePromptBuilder(prompts.politicsPath)
-        self.newsProvider = MonthlyFromFilePromptBuilder(prompts.newsCBRPathEn if self.promptLanguage == 'en' else prompts.newsPath)
+        #self.newsProvider = MonthlyFromFilePromptBuilder(prompts.newsCBRPathEn if self.promptLanguage == 'en' else prompts.newsPath)
+        self.newsProvider = DatesFromFilePromptBuilder(
+            prompts.newsCBRDatedPathEn if self.promptLanguage == 'en' else prompts.newsPath)
         self.anonymizedNewsProvider = MonthlyFromFilePromptBuilder(prompts.anonymizedNewsPath)
 
         self.taskPromptBuilder = TaskPromptBuilder(prompts.taskPrompt)

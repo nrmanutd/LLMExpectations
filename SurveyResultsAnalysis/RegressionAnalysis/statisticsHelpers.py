@@ -19,14 +19,20 @@ def process_one_j(j, survey, surveyRegressionService: BaseSurveyRegressionServic
         survey, targetModelVariables, isOOS, isExpandingOOS,
         cutoff_date=cutoff_date, nMonth=curNMonth)
 
-    by, br, bm, bdates = surveyRegressionService.fitBaseVariablesWithConfig(
+    e_llm = ty - tr
+    if not calculateJustLLM:
+        by, br, bm, bdates = surveyRegressionService.fitBaseVariablesWithConfig(
         survey, baseModelVariables, isOOS, isExpandingOOS,
         cutoff_date=cutoff_date, nMonth=curNMonth)
+    else:
+        bm = tm.copy()
+        by = ty.copy()
+        br = tr.copy()
+
+    e_base = by - br
 
     logger.logDebug(f'Finished training for nStepsAhead = {curNMonth}...')
 
-    e_llm = ty - tr
-    e_base = by - br if not calculateJustLLM else e_llm
     llm_rmse = np.sqrt(np.mean(e_llm**2))
 
     if len(e_llm) < 10:

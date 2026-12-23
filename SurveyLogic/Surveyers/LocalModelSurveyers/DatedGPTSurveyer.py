@@ -20,7 +20,7 @@ class DatedGPTSurveyer(LocalVintageSurveyer):
                  answer_prefix=DEFAULT_ANSWER_PREFIX,
                  scoring_batch_size=8, scoring_backend="auto", scoring_full_batch_size=1,
                  save_embedding=False, save_numeric_distribution=False):
-        super().__init__((date(y, 12, 31) for y in range(2013, 2024)), logger)
+        super().__init__((date(y, 12, 31) for y in range(2013, 2025)), logger)
         self.save_embedding = bool(save_embedding)
         self.save_numeric_distribution = bool(save_numeric_distribution)
         if mode == "free" and (self.save_embedding or self.save_numeric_distribution):

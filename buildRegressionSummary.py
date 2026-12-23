@@ -28,7 +28,7 @@ logger = SimpleLogger()
 #modellingResults = completedSurveys
 #modellingResults = readSurveysWithAheadPeriodQuestion()
 #modellingResults = readSurveysWithCBRNews()
-modellingResults, surveyType = generateRandomEmbeddings(300)
+modellingResults, surveyType = generateRandomEmbeddings(100)
 
 data_type = 'hard_data' #'only_new_data (6)'|'custom_data'
 forecasting_data_types = ['embeddings']#|survey|embeddings|survey_embeddings|distributions
