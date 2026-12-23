@@ -27,7 +27,7 @@ logger = SimpleLogger()
 
 #modellingResults = completedSurveys
 #modellingResults = readSurveysWithAheadPeriodQuestion()
-modellingResults = readSurveysWithCBRNews()
+modellingResults, surveyType = readSurveysWithCBRNews()
 #modellingResults, surveyType = generateRandomEmbeddings(3)
 
 data_type = 'hard_data' #'only_new_data (6)'|'custom_data'
@@ -192,7 +192,7 @@ for i_learner in range(len(learnersNames)):
                                         else:
                                             currentStepsAhead = nStepsAhead.copy()
 
-                                        if var == 'CPI':
+                                        if var == 'CPI' and 1 in currentStepsAhead:
                                             currentStepsAhead.remove(1)
 
                                         results = Parallel(n_jobs=1, backend="loky", verbose=10)(#n_jobs=-1
