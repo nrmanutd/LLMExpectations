@@ -114,7 +114,7 @@ def readSurveysWithCBRNews():
                     currentModel = models[i]
                     currentPeriod = periods[k]
                     currentPromptType = cfgs[j]
-                    experimentUniqueName = f'local_{currentModel}_llm_cbr_emb_{currentPromptType}_-6d_{currentPeriod}'
+                    experimentUniqueName = f'local_{currentModel}_llm_cbr_dates_emb_{currentPromptType}_-6d_{currentPeriod}'
 
                     key = f'{getModelName(currentModel)} ({getPromptType(currentPromptType)}, 7d)'
                     result.append((experimentUniqueName, key, currentPeriod))
