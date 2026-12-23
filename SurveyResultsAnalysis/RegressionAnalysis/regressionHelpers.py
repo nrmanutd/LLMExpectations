@@ -27,7 +27,7 @@ from SurveyResultsAnalysis.helpers import load_pdtable, aggregate_survey, \
     load_pdtable_only_12m_expectations_from_localLLM, load_pdtable_random_only_12m_expectations_from_localLLM
 
 
-def _load_one(rootFolder: Path, singleSurvey, cutoffDate: str):
+def _load_one(rootFolder: Path, singleSurvey, cutoffDate: str, randomMode: str):
     folder = singleSurvey[0]
     name = singleSurvey[1]
 
@@ -40,7 +40,7 @@ def _load_one(rootFolder: Path, singleSurvey, cutoffDate: str):
     elif 'RandomGen' in name:
         match = re.search(r"RandomGen\s+(\d+)_", name)
         dim = int(match.group(1))
-        s = load_pdtable_random_only_12m_expectations_from_localLLM(f, cutoffDate, embedding_dim=dim)
+        s = load_pdtable_random_only_12m_expectations_from_localLLM(f, cutoffDate, embedding_dim=dim, method=randomMode)
     else:
         s = load_pdtable_only_12m_expectations_from_localLLM(f, cutoffDate)
 
@@ -48,7 +48,7 @@ def _load_one(rootFolder: Path, singleSurvey, cutoffDate: str):
     #s.to_excel(f'survey_{name}.xlsx')
     return folder, s
 
-def loadSurveyResults(rootFolder: Path, surveyResults, cutoffDate: str, max_workers: int|None = None):
+def loadSurveyResults(rootFolder: Path, surveyResults, cutoffDate: str, randomMode: str, max_workers: int|None = None):
     """
     Загружает survey-результаты параллельно через joblib/loky.
 
@@ -64,7 +64,7 @@ def loadSurveyResults(rootFolder: Path, surveyResults, cutoffDate: str, max_work
     n_jobs = -1 if max_workers is None else max_workers
 
     results = Parallel(n_jobs=n_jobs, backend="loky")(
-        delayed(_load_one)(rootFolder, singleSurvey, cutoffDate)
+        delayed(_load_one)(rootFolder, singleSurvey, cutoffDate, randomMode)
         for singleSurvey in surveyResults
     )
 

@@ -125,7 +125,7 @@ def generateRandomEmbeddings(count: int = 100):
         #models = ['datedgpt', 'chrono', 'pit']
         models = ['random_4096']#, 'random_1536', 'random_2048']
         cfgs = ['random']
-        periods = ['3 months']#, '4 months', '5 months', '6 months', '1 year']
+        periods = ['1 week', '1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '1 year']
 
         result = []
         for i in range(len(models)):

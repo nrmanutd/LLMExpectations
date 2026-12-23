@@ -154,58 +154,81 @@ def load_pdtable_random_only_12m_expectations_from_localLLM(
     cutoffDate: str,
     embedding_dim: int = 384,
     seed: int | None = None,
+    method: str = "iid",
 ):
+    """Генерация на лету, без чтения исходных эмбеддингов.
+
+    iid           — независимый N(0,1), как в предыдущем эксперименте по закону.
+    ar1           — независимые координаты с инерцией 0.9 за месяц.
+    ar1_05        — то же с инерцией 0.5.
+    factor_ar     — 16 общих факторов с инерцией 0.9.
+    factor_ar_64  — 64 общих фактора с инерцией 0.9.
+
+    Один seed = один повтор на всю историю. Для повторов давайте 0, 1, 2, ...
+    expected_12m и distibution — прежние заглушки; используйте только embeddings.
+    """
+    modes = {
+        #             (rho, число общих факторов; 0 = независимые координаты)
+        "iid":          (0.0, 0),
+        "ar1":          (0.9, 0),
+        "ar1_05":       (0.5, 0),
+        "factor_ar":    (0.9, 16),
+        "factor_ar_64": (0.9, 64),
+    }
+    if method not in modes:
+        raise ValueError(f"Неизвестный method={method!r}. Варианты: {list(modes)}")
+    rho, rank = modes[method]
+    if embedding_dim < 1 or embedding_dim < rank:
+        raise ValueError(f"Для {method} нужно embedding_dim >= {max(1, rank)}")
+
+    cutoff = datetime.strptime(cutoffDate, "%Y.%m.%d")
     newfolder = Path(re.sub(r"_\d+(?=_-6d)", "", str(folder)))
-    print(f'Source random unique name = {folder}, new name = {newfolder}')
     work_folder, tmp_dir = _resolve_work_folder(newfolder)
-
     try:
-        files = os.listdir(work_folder)
-        files = [f for f in files if os.path.isfile(os.path.join(work_folder, f))]
-        files = [f for f in files if f.endswith('.json')]
+        # Имена DD.MM.YYYY нельзя сортировать как строки. Сначала извлекаем даты.
+        dates = []
+        for file in os.listdir(work_folder):
+            if not file.endswith(".json") or not os.path.isfile(os.path.join(work_folder, file)):
+                continue
+            match = re.match(r"^(\d{2}\.\d{2}\.\d{4})", file)
+            if match:
+                dates.append(datetime.strptime(match.group(1), "%d.%m.%Y"))
+        dates.sort()
 
-        rng = np.random.default_rng(seed)
+        # Раздельные потоки для эмбеддингов, нагрузок и двух служебных полей.
+        s_noise, s_weights, s_aux = np.random.SeedSequence(seed).spawn(3)
+        rng = np.random.default_rng(s_noise)
+        aux = np.random.default_rng(s_aux)
 
-        # дата из имени файла: "06.09.2023_10860.0.json" -> "06.09.2023"
-        date_pattern = re.compile(r'^(\d{2}\.\d{2}\.\d{4})')
-
-        # сетка значений распределения: от -10 до 100 с шагом 1 -> 111 значений
-        dist_grid = np.arange(-10.0, 101.0, 1.0)
-        n_dist = len(dist_grid)  # 111
+        # Нагрузки одни на весь прогон. Норма строки 1 => дисперсия координаты 1.
+        weights = None
+        if rank:
+            weights = np.random.default_rng(s_weights).standard_normal((embedding_dim, rank))
+            weights /= np.linalg.norm(weights, axis=1, keepdims=True)
 
         rows = []
-        for file in files:
-            m = date_pattern.match(file)
-            if m is None:
-                continue
-            file_date = datetime.strptime(m.group(1), "%d.%m.%Y")
+        prev_date = None
+        state = np.zeros(rank or embedding_dim)
+        for file_date in dates:
+            # Один случайный вектор на дату. При наличии дублей сохраняем строки.
+            if file_date != prev_date:
+                a = 0.0 if prev_date is None else rho ** ((file_date - prev_date).days / 30.4375)
+                state = a * state + np.sqrt(1.0 - a*a) * rng.standard_normal(state.size)
+                vector = state if weights is None else np.einsum("ij,j->i", weights, state)
+                embedding = vector.astype(np.float32)
+                prev_date = file_date
 
-            expectedInflation = float(rng.uniform(low=0.0, high=20.0))
+            expectedInflation = float(aux.uniform(0.0, 20.0))
+            distribution = aux.standard_normal(111).tolist()
+            if file_date > cutoff:
+                rows.append({
+                    "date": file_date,
+                    "expected_12m": expectedInflation,
+                    "distibution": distribution,
+                    "embeddings": embedding.tolist(),
+                })
 
-            # 111 случайных чисел (сырое распределение по сетке -10..100)
-            dist_vals = rng.normal(loc=0.0, scale=1.0, size=n_dist).astype(np.float64)
-            distribution = [float(x) for x in dist_vals]
-
-            embedding = rng.normal(
-                loc=0.0,
-                scale=1.0,
-                size=embedding_dim,
-            ).astype(np.float32)
-
-            rows.append({
-                'date': file_date,
-                'expected_12m': expectedInflation,
-                'distibution': distribution,
-                'embeddings': [float(x) for x in embedding],
-            })
-
-        cutoff = datetime.strptime(cutoffDate, "%Y.%m.%d")
-        df = pd.DataFrame(rows)
-
-        if df.empty:
-            return df
-
-        return df.loc[df["date"] > cutoff].reset_index(drop=True)
+        return pd.DataFrame(rows, columns=["date", "expected_12m", "distibution", "embeddings"])
     finally:
         if tmp_dir is not None:
             shutil.rmtree(tmp_dir, ignore_errors=True)

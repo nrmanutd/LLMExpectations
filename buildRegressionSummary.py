@@ -27,14 +27,15 @@ logger = SimpleLogger()
 
 #modellingResults = completedSurveys
 #modellingResults = readSurveysWithAheadPeriodQuestion()
-modellingResults, surveyType = readSurveysWithCBRNews()
-#modellingResults, surveyType = generateRandomEmbeddings(100)
+#modellingResults, surveyType = readSurveysWithCBRNews()
+modellingResults, surveyType = generateRandomEmbeddings(100)
 
 data_type = 'hard_data' #'only_new_data (6)'|only_new_data (2)|'custom_data'|hard_data
 forecasting_data_types = ['embeddings']#|survey|embeddings|survey_embeddings|distributions
 variables = ['IE']
-calculateJustLLm = False
-learnersNames = ['XGBoostHS']
+calculateJustLLm = True
+learnersNames = ['XGBoost']
+randomMode = 'factor_ar'#iid|factor_ar_64|ar1_05|ar1
 
 shuffleHD = False
 embeddingsOnly = True
@@ -72,7 +73,7 @@ includeDatesFilter = []
 excludeDatesFilter = [('Весь период', '2030-01-01', '2030-01-02')]
 startCutoffDate = '2014.01.01'
 
-surveyResults = loadSurveyResults(rootFolder, modellingResults, startCutoffDate)
+surveyResults = loadSurveyResults(rootFolder, modellingResults, startCutoffDate, randomMode)
 surveyResults, modellingResults = transformInputSurveys(averagingMode, surveyResults, modellingResults, bucketSize)
 
 directEstimations = load_from_official_statistics(configuration.inflationExpectations, 1, startCutoffDate)
