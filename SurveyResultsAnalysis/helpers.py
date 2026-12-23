@@ -190,6 +190,7 @@ def load_pdtable_random_only_12m_expectations_from_localLLM(
                 size=embedding_dim,
             ).astype(np.float32)
 
+            print(f'Embeddings: {embedding}')
             rows.append({
                 'date': file_date,
                 'expected_12m': expectedInflation,
@@ -1173,18 +1174,37 @@ def saveMatricesToExcel(matrices, headers, filePrefix, row_names, col_names,
     wb.save(fileName)
     print(f"Готово: {fileName}")
 
+_BASE_RE = re.compile(r"^(RandomGen\s+\d+)_\d+(.*)$")
+
+
+def _resolve_key(df_index, name: str):
+    """Возвращает ключ, который есть в df_index: точный или базовый (без _xx)."""
+    if name in df_index:
+        return name
+
+    m = _BASE_RE.match(name)
+    if m:
+        base = f"{m.group(1)}{m.group(2)}"
+        if base in df_index:
+            return base
+
+    return None  # не нашли — получит NaN и станет '—'
+
+
 def getFeaturesDescriptions(fileName: Path, row_list: list[str]):
     df = pd.read_excel(fileName, header=0)
 
     df = df.set_index(df.columns[0]) if df.columns[0] != 'name' else df
-    # Проще и надёжнее так:
-    # df = df.set_index(df.columns[0])
 
-    # 2) Реиндексируем по нужному списку строк.
-    #    Для отсутствующих строк pandas подставит NaN.
-    result = df.reindex(row_list)
+    # Мапим каждый запрошенный ключ на существующий в индексе (точный или базовый)
+    resolved = [_resolve_key(df.index, name) for name in row_list]
 
-    # 3) Заполняем NaN прочерками
+    # Берём строки по найденным ключам; отсутствующие (None) дадут NaN
+    result = df.reindex(resolved)
+
+    # ВАЖНО: возвращаем исходные имена в индексе, а не базовые
+    result.index = row_list
+
     result = result.fillna('—')
     return result
 

@@ -20,14 +20,14 @@ def process_one_j(j, survey, surveyRegressionService: BaseSurveyRegressionServic
         cutoff_date=cutoff_date, nMonth=curNMonth)
 
     e_llm = ty - tr
-    if not calculateJustLLM:
+    if calculateJustLLM:
+        bm = tm
+        by = ty.copy()
+        br = tr.copy()
+    else:
         by, br, bm, bdates = surveyRegressionService.fitBaseVariablesWithConfig(
         survey, baseModelVariables, isOOS, isExpandingOOS,
         cutoff_date=cutoff_date, nMonth=curNMonth)
-    else:
-        bm = tm.copy()
-        by = ty.copy()
-        br = tr.copy()
 
     e_base = by - br
 

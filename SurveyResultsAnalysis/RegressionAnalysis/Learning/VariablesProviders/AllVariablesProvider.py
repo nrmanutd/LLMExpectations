@@ -1,5 +1,5 @@
+import re
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.BaseVariablesProvider import BaseVariablesProvider
-from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.RegressionVariablesProvider import RegressionVariablesProvider
 
 
 class AllVariablesProvider(BaseVariablesProvider):
