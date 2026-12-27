@@ -57,13 +57,17 @@ completedSurveys = [
 
 def getModelName(name: str):
         if name == 'pit':
-                return 'PITGPT 4b'
+            return 'PITGPT 4b'
+        if name == 'pit15':
+            return 'PITGPT 1.5b'
+        if name == 'pit4':
+            return 'PITGPT base 4b'
         if name == 'chrono':
-                return 'Chrono 1.5b'
+            return 'Chrono 1.5b'
         if name == 'datedgpt':
-                return 'DatedGPT 1.5b'
+            return 'DatedGPT 1.5b'
         if name == 'random_4096' or name == 'random_1536' or name == 'random_2048':
-                return name.replace('r', 'R').replace('_', ' ')
+            return name.replace('r', 'R').replace('_', ' ')
         raise ValueError(f'Incorrect model type: {name}')
 
 def getPromptType(prompt: str):
@@ -100,8 +104,11 @@ def readSurveysWithAheadPeriodQuestion():
 
         return result, 'news_hard'
 
-def readSurveysWithCBRNews():
-        models = ['datedgpt', 'chrono', 'pit']
+def readSurveysWithCBRNewsConst():
+    readSurveysWithCBRNews('_const_date')
+
+def readSurveysWithCBRNews(modifier: str=''):
+        models = ['pit4']#['datedgpt', 'chrono', 'pit', 'pit15']
         #models = ['random_4096', 'random_1536', 'random_2048']
         cfgs = ['harddata_only', 'news_only']
         periods = ['1 week', '1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '1 year']
@@ -114,7 +121,11 @@ def readSurveysWithCBRNews():
                     currentModel = models[i]
                     currentPeriod = periods[k]
                     currentPromptType = cfgs[j]
-                    experimentUniqueName = f'local_{currentModel}_llm_cbr_dates_emb_{currentPromptType}_-6d_{currentPeriod}'
+
+                    if 'lag_' in modifier and currentPromptType != 'news_only':
+                        continue
+
+                    experimentUniqueName = f'local_{currentModel}_llm_cbr_dates{modifier}_emb_{currentPromptType}_-6d_{currentPeriod}'
 
                     key = f'{getModelName(currentModel)} ({getPromptType(currentPromptType)}, 7d)'
                     result.append((experimentUniqueName, key, currentPeriod))

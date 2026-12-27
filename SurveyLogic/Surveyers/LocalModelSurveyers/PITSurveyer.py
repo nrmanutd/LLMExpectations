@@ -34,7 +34,7 @@ def model_name(year):
     return f"PIT-4B-FT-{CUTOFFS[year]:%Y%m}"
 
 class PITSurveyer(LocalVintageSurveyer):
-    def __init__(self, modelDir, logger, max_new_tokens=64, temperature=0.7, top_p=0.9,
+    def __init__(self, modelDir, logger, fixedYears: list[int], max_new_tokens=64, temperature=0.7, top_p=0.9,
                  precision="fp16_offload", debug=True, mode="distribution",
                  numeric_min=-10, numeric_max=100, statistic="mean",
                  numeric_mass_threshold=0.0,
@@ -43,7 +43,8 @@ class PITSurveyer(LocalVintageSurveyer):
                  save_embedding=False, save_numeric_distribution=False,
                  debug_nan=False, debug_rms_norm=False, rms_norm_fp32=False,
                  residual_fp32=False):
-        super().__init__(CUTOFFS.values(), logger)
+        yearsRange = fixedYears if len(fixedYears) > 0 else CUTOFFS.values()
+        super().__init__(yearsRange, logger)
         self.debug_nan = bool(debug_nan)
         self.debug_rms_norm = bool(debug_rms_norm)
         self.rms_norm_fp32 = bool(rms_norm_fp32)

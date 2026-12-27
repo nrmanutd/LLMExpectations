@@ -19,6 +19,8 @@ from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.Compos
     CompositeVariablesProvider
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.RegressionVariablesProvider import \
     RegressionVariablesProvider
+from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.SurveyVariableProvider import \
+    SurveyVariableProvider
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.VariablesProviderFactory import \
     VariablesProviderFactory, getTotalNumberOfTokens
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.XGBoostLearner import XGBoostLearner
@@ -109,8 +111,12 @@ def getLearner(isDelta: bool, isDummy: bool, featuresMatrix, learnerType: str, d
         if 'only_new_data' in datatype:
             p = int(datatype.replace('only_new_data (', '').replace(')', ''))
             variablesProvider = RegressionVariablesProvider(isDelta, p)
-        else:
+        elif 'empty' == datatype:
+            variablesProvider = SurveyVariableProvider([])
+        elif 'hard_data' == datatype:
             variablesProvider = getallHardAndLags(6, isDelta, featuresMatrix)
+        else:
+            raise ValueError(f'Incorrect datatype: {datatype}')
 
         if learnerType == 'XGBoost':
             learner = XGBoostLearner(isDummy)

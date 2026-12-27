@@ -10,8 +10,11 @@ def getTotalNumberOfTokens(modelKey) -> int:
     if 'Chrono' in modelKey:
         return 1536
 
-    if 'PIT' in modelKey:
+    if 'PITGPT 4b' or 'PITGPT base 4b' in modelKey:
         return 4096
+
+    if 'PITGPT 1.5b' in modelKey:
+        return 1536
 
     if 'RandomGen' in modelKey:
         match = re.search(r"RandomGen\s+(\d+)_", modelKey)

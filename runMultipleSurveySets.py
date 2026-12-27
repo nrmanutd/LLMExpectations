@@ -5,6 +5,8 @@ from pathlib import Path
 from Configuration import configuration
 from Logging.SimpleLogger import SimpleLogger
 from SurveyExecutionTools.surveyExecutionHelpers import saveExperimentConfiguration
+from SurveyLogic.PromptBuilders.ConstantDatePromptBuilder import ConstantDatePromptBuilder
+from SurveyLogic.PromptBuilders.LagDatePromptBuilder import LagDatePromptBuilder
 from SurveyLogic.PromptBuilders.PromptBuilderFactory import PromptBuilderFactory
 from SurveyLogic.SurveyResultsSerialization.SurveySerializer import SurveySerializer
 from SurveyLogic.Surveyers.SurveyerFactory import SurveyerFactory
@@ -25,10 +27,15 @@ surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDa
 #surveyDates = getDatesRowWithMonthlyStep('2020.12.01', '2021.01.01')
 #surveyDates = getDatesRowWithWeeklyStep('2022.03.12', '2022.05.07')
 
-models = ['pit', 'chrono', 'datedgpt']
-#models = ['pit']
-#models = ['pit']
+#models = ['pit', 'chrono', 'datedgpt', 'pit15']
+#models = ['pit15']
+models = ['pit4']
 #models = ['random_2048', 'random_1536', 'random_4096']
+
+lagMonth = 12
+constantdate = surveyDates[0]#None
+
+modifiers = ['', '_const_date', f'_lag_{lagMonth}m']
 
 cfgNewsAndData = ExperimentsConfiguration(
     useMarkerGoods=True,
@@ -53,9 +60,11 @@ randomCfg = ExperimentsConfiguration()
 cfgs = [
     #(cfgNewsAndData, 'news_harddata'),
     (cfgData, 'harddata_only'),
-    #(cfgNews, 'news_only'),
+    (cfgNews, 'news_only'),
     #(randomCfg, 'random')
 ]
+
+llmModifiers = ['', '_LLM_2013']
 
 periods = ['1 week', '1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '1 year']
 #periods = [ '1 week', '1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '1 year', '1.5 years', '2 years', '3 years']
@@ -65,27 +74,44 @@ periods = ['1 week', '1 month', '2 months', '3 months', '4 months', '5 months', 
 
 factory = PromptBuilderFactory(promptLanguage)
 surveyerFactory = SurveyerFactory(logger)
-for j in range(len(models)):
-    currentModel = models[j]
-    surveyer = surveyerFactory.createLocalLLMSurveyer(currentModel)
+for llmModifier in llmModifiers:
+    for j in range(len(models)):
+        currentModel = models[j]
+        surveyer = surveyerFactory.createLocalLLMSurveyer(currentModel, llmModifier)
 
-    for surveyDate in surveyDates:
-        for i in range(len(cfgs)):
-            for k in range(len(periods)):
-                currentPeriod = periods[k]
+        for surveyDate in surveyDates:
 
-                experimentUniqueName=f'local_{currentModel}_llm_cbr_dates_emb_{cfgs[i][1]}_{offsetDays}d_{currentPeriod}'
-                cfg = cfgs[i][0]
-                cfg.InflationExpectationsPeriod = currentPeriod
+            for modifier in modifiers:
+                for i in range(len(cfgs)):
+                    for k in range(len(periods)):
+                        currentPeriod = periods[k]
+                        currentPrompt = cfgs[i][1]
 
-                resultsFolder = Path('data/SurveyResults/')/experimentUniqueName
-                copyPromptTemplatesToFolder(Path('SurveyLogic/PromptBuilders/Prompts/'), resultsFolder / 'Prompts')
+                        experimentUniqueName=f'local_{currentModel}_llm_cbr_dates{modifier}{llmModifier}_emb_{currentPrompt}_{offsetDays}d_{currentPeriod}'
+                        cfg = cfgs[i][0]
+                        cfg.InflationExpectationsPeriod = currentPeriod
 
-                saveExperimentConfiguration(cfg, resultsFolder)
-                systemPromptBuilder, promptBuilder = factory.createCustomPromptBuilder(cfg)
-                surveySerializer = SurveySerializer(resultsFolder)
+                        resultsFolder = Path('data/SurveyResults/')/experimentUniqueName
+                        copyPromptTemplatesToFolder(Path('SurveyLogic/PromptBuilders/Prompts/'), resultsFolder / 'Prompts')
 
-                #runner = createAsyncSurveyRunner(profilesFolder, systemPromptBuilder, promptBuilder, surveySerializer, surveyer, profilesCount, logger)
-                runner = createSingleProfileBasedAsyncRunner(profilesFolder, systemPromptBuilder, promptBuilder, surveySerializer, surveyer, logger)
-                surveyResults = asyncio.run(runner.RunSurvey(surveyDate))
-                surveySerializer.saveSurvey(surveyResults, surveyDate)
+                        saveExperimentConfiguration(cfg, resultsFolder)
+                        systemPromptBuilder, promptBuilder = factory.createCustomPromptBuilder(cfg)
+                        surveySerializer = SurveySerializer(resultsFolder)
+
+                        if 'lag' in modifier:
+                            promptBuilder = LagDatePromptBuilder(promptBuilder, lagMonth)
+                        elif modifier == '_const_date':
+                            promptBuilder = ConstantDatePromptBuilder(promptBuilder, constantdate)
+                        elif modifier == '':
+                            promptBuilder = promptBuilder
+                        else:
+                            raise ValueError(f'Unknown modifier: {modifier}')
+
+                        if 'lag' in modifier and currentPrompt == 'harddata_only':
+                            logger.logDebug(f'Skipping lag and harddata_only for model {currentModel}')
+                            continue
+
+                        #runner = createAsyncSurveyRunner(profilesFolder, systemPromptBuilder, promptBuilder, surveySerializer, surveyer, profilesCount, logger)
+                        runner = createSingleProfileBasedAsyncRunner(profilesFolder, systemPromptBuilder, promptBuilder, surveySerializer, surveyer, logger)
+                        surveyResults = asyncio.run(runner.RunSurvey(surveyDate))
+                        surveySerializer.saveSurvey(surveyResults, surveyDate)

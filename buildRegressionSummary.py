@@ -17,7 +17,7 @@ from SurveyResultsAnalysis.RegressionAnalysis.regressionHelpers import loadSurve
     transformInputSurveys
 from SurveyResultsAnalysis.RegressionAnalysis.statisticsHelpers import process_one_j
 from SurveyResultsAnalysis.completedSurveysBank import completedSurveys, readSurveysWithAheadPeriodQuestion, \
-    readSurveysWithCBRNews, generateRandomEmbeddings
+    readSurveysWithCBRNews, generateRandomEmbeddings, readSurveysWithCBRNewsConst
 from SurveyResultsAnalysis.helpers import load_from_official_statistics, saveMatricesToExcel, getFeaturesDescriptions, \
     copy_sheet_into_target
 
@@ -25,205 +25,212 @@ rootFolder = Path('data/SurveyResults/')
 outputFolder = Path('ForecastingResults')
 logger = SimpleLogger()
 
-#modellingResults = completedSurveys
-#modellingResults = readSurveysWithAheadPeriodQuestion()
-#modellingResults, surveyType = readSurveysWithCBRNews()
-modellingResults, surveyType = generateRandomEmbeddings(100)
+modifiers = ['_lag_12m']#modifier = ''#'_const_date'#|''|'_lag_12m'
+data_types = ['hard_data', 'only_new_data (2)', 'only_new_data (6)']#data_type = 'hard_data' #'only_new_data (6)'|only_new_data (2)|'custom_data'|hard_data|empty
 
-data_type = 'hard_data' #'only_new_data (6)'|only_new_data (2)|'custom_data'|hard_data
-forecasting_data_types = ['embeddings']#|survey|embeddings|survey_embeddings|distributions
-variables = ['IE']
-calculateJustLLm = True
-learnersNames = ['XGBoost']
-randomMode = 'factor_ar'#iid|factor_ar_64|ar1_05|ar1
+for modifier in modifiers:
+    for data_type in data_types:
+        #modellingResults = completedSurveys
+        #modellingResults = readSurveysWithAheadPeriodQuestion()
+        modellingResults, surveyType = readSurveysWithCBRNews(modifier)
+        #modellingResults, surveyType = generateRandomEmbeddings(100)
 
-shuffleHD = False
-embeddingsOnly = True
-baseMode = 'rw'
+        logger.logDebug(f'Modifier = {modifier}, data type = {data_type}')
 
-averagingMode = False
-bucketSize = 3
-featuresDescriptionPath = Path('data/LLMSurveys_Configurations_harddata.xlsx')#featuresDescriptionPath = Path('data/LLMSurveys_Configurations.xlsx')
+        forecasting_data_types = ['embeddings']#|survey|embeddings|survey_embeddings|distributions|
+        variables = ['IE']
+        calculateJustLLm = False
+        learnersNames = ['XGBoost']
+        randomMode = 'iid'#iid|factor_ar_64|ar1_05|ar1
+        shuffleY = False
 
-nonDates =('None dates', {'QWEN 3.6': None, 'QWEN 3.8': None, 'Gemma 3': None, 'LLama 70b': None, 'DatedGPT 1.5b': None, 'PITGPT 4b': None, 'Chrono 1.5b': None, 'Random': None})
-eqCutoffs = ('Equal cutoffs 2025-06-01', {'QWEN 3.6': np.datetime64('2025-06-01'), 'QWEN 3.8': np.datetime64('2025-06-01'), 'Gemma 3': np.datetime64('2025-06-01'), 'LLama 70b': np.datetime64('2025-06-01')})
-diffCutoffs = ('Different cutoffs', {'QWEN 3.6': np.datetime64('2025-06-01'), 'QWEN 3.8': np.datetime64('2025-06-01'), 'Gemma 3': np.datetime64('2024-09-01'), 'LLama 70b': np.datetime64('2024-01-01')})
-#cutoff_dates = [nonDates, eqCutoffs, diffCutoffs]
-#cutoff_dates = [eqCutoffs, diffCutoffs]
-cutoff_dates = [nonDates]
+        shuffleHD = False
+        embeddingsOnly = False
+        baseMode = 'rw'
 
-stepsAheadMap = {'1 week': 1, '1 month': 2, '2 months': 3, '3 months': 4, '4 months': 5, '5 months': 6, '6 months': 7, '1 year': 13, '1.5 years': 19, '2 years': 25, '3 years': 37}
-nStepsAhead = [1, 2, 3, 4, 5, 6, 7, 13, 19, 25, 37]
-#nStepsAhead = [2, 4, 7, 13, 19, 25]
+        averagingMode = False
+        bucketSize = 3
+        featuresDescriptionPath = Path('data/LLMSurveys_Configurations_harddata.xlsx')#featuresDescriptionPath = Path('data/LLMSurveys_Configurations.xlsx')
 
-useDelta = [False]
-useOOS = [True]
-useExpandingOOS = [True]
-useDummy = [True]
+        nonDates =('None dates', {'QWEN 3.6': None, 'QWEN 3.8': None, 'Gemma 3': None, 'LLama 70b': None, 'DatedGPT 1.5b': None, 'PITGPT 4b': None, 'PITGPT 1.5b': None, 'PITGPT base 4b': None, 'Chrono 1.5b': None, 'Random': None})
+        eqCutoffs = ('Equal cutoffs 2025-06-01', {'QWEN 3.6': np.datetime64('2025-06-01'), 'QWEN 3.8': np.datetime64('2025-06-01'), 'Gemma 3': np.datetime64('2025-06-01'), 'LLama 70b': np.datetime64('2025-06-01')})
+        diffCutoffs = ('Different cutoffs', {'QWEN 3.6': np.datetime64('2025-06-01'), 'QWEN 3.8': np.datetime64('2025-06-01'), 'Gemma 3': np.datetime64('2024-09-01'), 'LLama 70b': np.datetime64('2024-01-01')})
+        #cutoff_dates = [nonDates, eqCutoffs, diffCutoffs]
+        #cutoff_dates = [eqCutoffs, diffCutoffs]
+        cutoff_dates = [nonDates]
 
-#learnersNames = ['ARX(1)', 'ARX(2)', 'ARX(3)']
-#learnersNames = ['AR(2)', 'ARX(2)', 'Ridge', 'XGBoost']
-#learnersNames = ['Ridge', 'Elastic Net', 'XGBoost']
-#learnersNames = ['AR(2)', 'XGBoost', 'Ridge']
-#learnersNames = ['AR(2)', 'XGBoost', 'XGBoostHS']
-#learnersNames = ['ARRidge(2)', 'XGBoost']#, 'XGBoostHS']
+        stepsAheadMap = {'1 week': 1, '1 month': 2, '2 months': 3, '3 months': 4, '4 months': 5, '5 months': 6, '6 months': 7, '1 year': 13, '1.5 years': 19, '2 years': 25, '3 years': 37}
+        nStepsAhead = [1, 2, 3, 4, 5, 6, 7, 13, 19, 25, 37]
+        #nStepsAhead = [2, 4, 7, 13, 19, 25]
 
-includeDatesFilter = []
-#excludeDatesFilter = [('До 01.01.2022', '2022-01-01', '2027-02-01'), ('Без начала СВО 23.02.22-01.06.22', '2022-02-23', '2022-06-01'), ('Весь период', '2030-01-01', '2030-01-02'), ('После 01.01.2022', '2000-01-01', '2022-01-01')]
-excludeDatesFilter = [('Весь период', '2030-01-01', '2030-01-02')]
-startCutoffDate = '2014.01.01'
+        useDelta = [False]
+        useOOS = [True]
+        useExpandingOOS = [True]
+        useDummy = [True]
 
-surveyResults = loadSurveyResults(rootFolder, modellingResults, startCutoffDate, randomMode)
-surveyResults, modellingResults = transformInputSurveys(averagingMode, surveyResults, modellingResults, bucketSize)
+        #learnersNames = ['ARX(1)', 'ARX(2)', 'ARX(3)']
+        #learnersNames = ['AR(2)', 'ARX(2)', 'Ridge', 'XGBoost']
+        #learnersNames = ['Ridge', 'Elastic Net', 'XGBoost']
+        #learnersNames = ['AR(2)', 'XGBoost', 'Ridge']
+        #learnersNames = ['AR(2)', 'XGBoost', 'XGBoostHS']
+        #learnersNames = ['ARRidge(2)', 'XGBoost']#, 'XGBoostHS']
 
-directEstimations = load_from_official_statistics(configuration.inflationExpectations, 1, startCutoffDate)
+        includeDatesFilter = []
+        #excludeDatesFilter = [('До 01.01.2022', '2022-01-01', '2027-02-01'), ('Без начала СВО 23.02.22-01.06.22', '2022-02-23', '2022-06-01'), ('Весь период', '2030-01-01', '2030-01-02'), ('После 01.01.2022', '2000-01-01', '2022-01-01')]
+        excludeDatesFilter = [('Весь период', '2030-01-01', '2030-01-02')]
+        startCutoffDate = '2014.01.01'
 
-inflationProvider = PromptBuilderFactory.createInflationProvider()
-usdrubRateProvider = PromptBuilderFactory.createCurrencyProvider()
-keyRateProvider = PromptBuilderFactory.createKeyRateProvider()
-inflationExpectationsProvider = PromptBuilderFactory.createInflationExpectationsProvider()
+        surveyResults = loadSurveyResults(rootFolder, modellingResults, startCutoffDate, randomMode)
+        surveyResults, modellingResults = transformInputSurveys(averagingMode, surveyResults, modellingResults, bucketSize)
 
-green_max_flags = [True, False, False, False, True, True, True, False, True]
+        directEstimations = load_from_official_statistics(configuration.inflationExpectations, 1, startCutoffDate)
 
-unique_models = list(dict.fromkeys(t[1] for t in modellingResults))
-models_to_idx = {y: i for i, y in enumerate(unique_models)}
+        inflationProvider = PromptBuilderFactory.createInflationProvider()
+        usdrubRateProvider = PromptBuilderFactory.createCurrencyProvider()
+        keyRateProvider = PromptBuilderFactory.createKeyRateProvider()
+        inflationExpectationsProvider = PromptBuilderFactory.createInflationExpectationsProvider()
 
-row_names = [x for x in unique_models]
-col_names = [f'{f'{x - 1} мес + ' if x > 1 else ''}1 нед' for x in nStepsAhead]
+        green_max_flags = [True, False, False, False, True, True, True, False, True]
 
-featuresMatrix = getFeaturesDescriptions(featuresDescriptionPath, row_names)
-for i_learner in range(len(learnersNames)):
-    for i_cutoff_date in range(len(cutoff_dates)):
-        for i_excludeDatesFilter in range(len(excludeDatesFilter)):
-            logger.logDebug(f'Датасет: {excludeDatesFilter[i_excludeDatesFilter]}')
-            for var in variables:
-                for i_useDelta in range(len(useDelta)):
-                    for i_useOOS in range(len(useOOS)):
-                        for i_useExpandingOOS in range(len(useExpandingOOS)):
-                            for i_useDummy in range(len(useDummy)):
-                                for i_forecasting_data in range(len(forecasting_data_types)):
-                                    isDelta = useDelta[i_useDelta]
-                                    isOOS = useOOS[i_useOOS]
-                                    isExpandingOOS = useExpandingOOS[i_useExpandingOOS]
-                                    excludeDate = excludeDatesFilter[i_excludeDatesFilter]
-                                    isDummy = useDummy[i_useDummy]
-                                    learnerName = learnersNames[i_learner]
-                                    cutoffs = cutoff_dates[i_cutoff_date]
-                                    forecasting_data = forecasting_data_types[i_forecasting_data]
+        unique_models = list(dict.fromkeys(t[1] for t in modellingResults))
+        models_to_idx = {y: i for i, y in enumerate(unique_models)}
 
-                                    datesToExclude = (np.datetime64(excludeDate[1]), np.datetime64(excludeDate[2]))
+        row_names = [x for x in unique_models]
+        col_names = [f'{f'{x - 1} мес + ' if x > 1 else ''}1 нед' for x in nStepsAhead]
 
-                                    headers = [f'Relative RMSE Gain {learnerName} + LLM vs {learnerName}', f'LLM + {learnerName} RMSE',
-                                               f'Clark-West test {learnerName} + LLM vs {learnerName}', f'Diebold-Mariano test {learnerName} + LLM vs {learnerName}', 'Share of points LLM is better',
-                                               'Median LOO', 'MIN LOO', 'Share of best point in total gain', 'Adj. R² gain']
+        featuresMatrix = getFeaturesDescriptions(featuresDescriptionPath, row_names)
+        for i_learner in range(len(learnersNames)):
+            for i_cutoff_date in range(len(cutoff_dates)):
+                for i_excludeDatesFilter in range(len(excludeDatesFilter)):
+                    logger.logDebug(f'Датасет: {excludeDatesFilter[i_excludeDatesFilter]}')
+                    for var in variables:
+                        for i_useDelta in range(len(useDelta)):
+                            for i_useOOS in range(len(useOOS)):
+                                for i_useExpandingOOS in range(len(useExpandingOOS)):
+                                    for i_useDummy in range(len(useDummy)):
+                                        for i_forecasting_data in range(len(forecasting_data_types)):
+                                            isDelta = useDelta[i_useDelta]
+                                            isOOS = useOOS[i_useOOS]
+                                            isExpandingOOS = useExpandingOOS[i_useExpandingOOS]
+                                            excludeDate = excludeDatesFilter[i_excludeDatesFilter]
+                                            isDummy = useDummy[i_useDummy]
+                                            learnerName = learnersNames[i_learner]
+                                            cutoffs = cutoff_dates[i_cutoff_date]
+                                            forecasting_data = forecasting_data_types[i_forecasting_data]
 
-                                    dimY = len(unique_models)
-                                    dimX = len(nStepsAhead)
+                                            datesToExclude = (np.datetime64(excludeDate[1]), np.datetime64(excludeDate[2]))
 
-                                    relativeRMSEGain = np.full((dimY, dimX), np.nan)
-                                    llmRMSE = np.full((dimY, dimX), np.nan)
-                                    pValueCWTest = np.full((dimY, dimX), np.nan)
-                                    dieboldMarianoTest = np.full((dimY, dimX), np.nan)
-                                    shareOfLLMBetter = np.full((dimY, dimX), np.nan)
-                                    loom = np.full((dimY, dimX), np.nan)
-                                    minloo = np.full((dimY, dimX), np.nan)
-                                    shareOfBestPoint = np.full((dimY, dimX), np.nan)
-                                    adjRSquared = np.full((dimY, dimX), np.nan)
+                                            headers = [f'Relative RMSE Gain {learnerName} + LLM vs {learnerName}', f'LLM + {learnerName} RMSE',
+                                                       f'Clark-West test {learnerName} + LLM vs {learnerName}', f'Diebold-Mariano test {learnerName} + LLM vs {learnerName}', 'Share of points LLM is better',
+                                                       'Median LOO', 'MIN LOO', 'Share of best point in total gain', 'Adj. R² gain']
 
-                                    matrices = [relativeRMSEGain, llmRMSE, pValueCWTest, dieboldMarianoTest, shareOfLLMBetter, loom, minloo, shareOfBestPoint, adjRSquared]
+                                            dimY = len(unique_models)
+                                            dimX = len(nStepsAhead)
 
-                                    for i in range(len(modellingResults)):
-                                        logger.logDebug(f'Model #{i + 1} of {len(modellingResults)}: {modellingResults[i][1]}, {modellingResults[i][0]}')
-                                        modelFolder = modellingResults[i][0]
-                                        modelKey = modellingResults[i][1]
-                                        variablesProvider, forecastingVariablesProvider, learner, baseLearner = getLearner(isDelta,
-                                                                                                              isDummy,
-                                                                                                              featuresMatrix,
-                                                                                                              learnerName,
-                                                                                                              data_type,
-                                                                                                              forecasting_data, modelKey)
-                                        logger.logDebug(modelKey)
+                                            relativeRMSEGain = np.full((dimY, dimX), np.nan)
+                                            llmRMSE = np.full((dimY, dimX), np.nan)
+                                            pValueCWTest = np.full((dimY, dimX), np.nan)
+                                            dieboldMarianoTest = np.full((dimY, dimX), np.nan)
+                                            shareOfLLMBetter = np.full((dimY, dimX), np.nan)
+                                            loom = np.full((dimY, dimX), np.nan)
+                                            minloo = np.full((dimY, dimX), np.nan)
+                                            shareOfBestPoint = np.full((dimY, dimX), np.nan)
+                                            adjRSquared = np.full((dimY, dimX), np.nan)
 
-                                        survey = surveyResults[modelFolder]
-                                        embeddings = survey['embedding_mean']
-                                        distributions = survey['numeric_distribution_mean']
+                                            matrices = [relativeRMSEGain, llmRMSE, pValueCWTest, dieboldMarianoTest, shareOfLLMBetter, loom, minloo, shareOfBestPoint, adjRSquared]
 
-                                        dataSetCreator = StandardDatasetCreator(directEstimations, inflationProvider,
-                                                                                usdrubRateProvider,
-                                                                                keyRateProvider,
-                                                                                inflationExpectationsProvider, embeddings, distributions, var,
-                                                                                isDelta, isDummy,
-                                                                                datesToExclude, cpiMode="month_start", cpiLastMonth="2026-09", shuffleHardData=shuffleHD)
+                                            for i in range(len(modellingResults)):
+                                                logger.logDebug(f'Model #{i + 1} of {len(modellingResults)}: {modellingResults[i][1]}, {modellingResults[i][0]}')
+                                                modelFolder = modellingResults[i][0]
+                                                modelKey = modellingResults[i][1]
+                                                variablesProvider, forecastingVariablesProvider, learner, baseLearner = getLearner(isDelta,
+                                                                                                                      isDummy,
+                                                                                                                      featuresMatrix,
+                                                                                                                      learnerName,
+                                                                                                                      data_type,
+                                                                                                                      forecasting_data, modelKey)
+                                                logger.logDebug(modelKey)
 
-                                        surveyRegressionService = SurveyRegressionService(dataSetCreator, learner, baseLearner, logger)
-                                        #surveyRegressionService = RWXGBoostIERegressionService(
-                                        #    dataSetCreator,
-                                        #    logger,
-                                        #    base_mode=baseMode,
-                                        #    weight=1.0,
-                                        #    n_jobs=-1,
-                                        #    embeddings_only=embeddingsOnly
-                                        #)
-                                        if averagingMode:
-                                            surveyRegressionService = MultipleSurveyRegressionService(
-                                                surveyRegressionService)
+                                                survey = surveyResults[modelFolder]
+                                                embeddings = survey['embedding_mean']
+                                                distributions = survey['numeric_distribution_mean']
 
-                                        forecastingVariables = forecastingVariablesProvider.getBaseVariables(modelKey)
-                                        baseVariables = variablesProvider.getBaseVariables(modelKey)
+                                                dataSetCreator = StandardDatasetCreator(directEstimations, inflationProvider,
+                                                                                        usdrubRateProvider,
+                                                                                        keyRateProvider,
+                                                                                        inflationExpectationsProvider, embeddings, distributions, var,
+                                                                                        isDelta, isDummy,
+                                                                                        datesToExclude, cpiMode="month_start", cpiLastMonth="2026-09", shuffleHardData=shuffleHD, shuffleY=shuffleY)
 
-                                        targetModelVariables = (forecastingVariables + baseVariables, 'Y')
-                                        baseModelVariables = (baseVariables, 'Y')
+                                                surveyRegressionService = SurveyRegressionService(dataSetCreator, learner, baseLearner, logger)
+                                                #surveyRegressionService = RWXGBoostIERegressionService(
+                                                #    dataSetCreator,
+                                                #    logger,
+                                                #    base_mode=baseMode,
+                                                #    weight=1.0,
+                                                #    n_jobs=-1,
+                                                #    embeddings_only=embeddingsOnly
+                                                #)
+                                                if averagingMode:
+                                                    surveyRegressionService = MultipleSurveyRegressionService(
+                                                        surveyRegressionService)
 
-                                        if isDummy:
-                                            targetModelVariables[0].append('X7')
-                                            baseModelVariables[0].append('X7')
+                                                forecastingVariables = forecastingVariablesProvider.getBaseVariables(modelKey)
+                                                baseVariables = variablesProvider.getBaseVariables(modelKey)
 
-                                        #if var == 'CPI':
-                                            #surveyRegressionService = CPIOrthogonalRegressionService(dataSetCreator, learner, baseLearner, logger, filteringDates=datesToExclude, baseModelVariables=baseModelVariables, min_train_size=30, n_jobs=-1)
-                                            #surveyRegressionService = RidgeEmbeddingRegressionService(dataSetCreator, learner, baseLearner, logger, filteringDates=datesToExclude, baseModelVariables=baseModelVariables, ridge_alpha=10.0, min_train_size=30, n_jobs=-1, dataset_dir='datasets_on_learning')
+                                                targetModelVariables = (forecastingVariables + baseVariables, 'Y')
+                                                baseModelVariables = (baseVariables, 'Y')
 
-                                        cutoff_date = next(v for k, v in cutoffs[1].items() if k in modelKey)
-                                        logger.logDebug(cutoff_date)
+                                                if isDummy:
+                                                    targetModelVariables[0].append('X7')
+                                                    baseModelVariables[0].append('X7')
 
-                                        if len(modellingResults[i]) == 3:
-                                            currentPeriodAhead = modellingResults[i][2]
-                                            currentStepsAhead = [stepsAheadMap[currentPeriodAhead]]
-                                            #currentStepsAhead = nStepsAhead.copy()
-                                        else:
-                                            currentStepsAhead = nStepsAhead.copy()
+                                                #if var == 'CPI':
+                                                    #surveyRegressionService = CPIOrthogonalRegressionService(dataSetCreator, learner, baseLearner, logger, filteringDates=datesToExclude, baseModelVariables=baseModelVariables, min_train_size=30, n_jobs=-1)
+                                                    #surveyRegressionService = RidgeEmbeddingRegressionService(dataSetCreator, learner, baseLearner, logger, filteringDates=datesToExclude, baseModelVariables=baseModelVariables, ridge_alpha=10.0, min_train_size=30, n_jobs=-1, dataset_dir='datasets_on_learning')
 
-                                        if var == 'CPI' and 1 in currentStepsAhead:
-                                            currentStepsAhead.remove(1)
+                                                cutoff_date = next(v for k, v in cutoffs[1].items() if k in modelKey)
+                                                logger.logDebug(cutoff_date)
 
-                                        results = Parallel(n_jobs=1, backend="loky", verbose=10)(#n_jobs=-1
-                                            delayed(process_one_j)(
-                                                j, survey, surveyRegressionService, targetModelVariables, baseModelVariables,
-                                                isOOS, isExpandingOOS, cutoff_date, currentStepsAhead, calculateJustLLm, logger
-                                            )
-                                            for j in range(len(currentStepsAhead))
-                                        )
+                                                if len(modellingResults[i]) == 3:
+                                                    currentPeriodAhead = modellingResults[i][2]
+                                                    currentStepsAhead = [stepsAheadMap[currentPeriodAhead]]
+                                                    #currentStepsAhead = nStepsAhead.copy()
+                                                else:
+                                                    currentStepsAhead = nStepsAhead.copy()
 
-                                        for j, res in enumerate(results):
-                                            if res is None:
-                                                continue
+                                                if var == 'CPI' and 1 in currentStepsAhead:
+                                                    currentStepsAhead.remove(1)
 
-                                            curIIdx = models_to_idx[modelKey]
-                                            curStepsJ = currentStepsAhead[j]
-                                            curJIdx = nStepsAhead.index(curStepsJ)
+                                                results = Parallel(n_jobs=1, backend="loky", verbose=10)(#n_jobs=-1
+                                                    delayed(process_one_j)(
+                                                        j, survey, surveyRegressionService, targetModelVariables, baseModelVariables,
+                                                        isOOS, isExpandingOOS, cutoff_date, currentStepsAhead, calculateJustLLm, logger
+                                                    )
+                                                    for j in range(len(currentStepsAhead))
+                                                )
 
-                                            relativeRMSEGain[curIIdx, curJIdx] = res['relativeRMSEGain']
-                                            llmRMSE[curIIdx, curJIdx] = res['llmRMSE']
-                                            minloo[curIIdx, curJIdx] = res['minloo']
-                                            loom[curIIdx, curJIdx] = res['loom']
-                                            shareOfLLMBetter[curIIdx, curJIdx] = res['shareOfLLMBetter']
-                                            shareOfBestPoint[curIIdx, curJIdx] = res['shareOfBestPoint']
-                                            pValueCWTest[curIIdx, curJIdx] = res['pValueCWTest']
-                                            dieboldMarianoTest[curIIdx, curJIdx] = res['pValueDBTest']
-                                            if not isOOS:
-                                                adjRSquared[curIIdx, curJIdx] = res['adjRSquared']
+                                                for j, res in enumerate(results):
+                                                    if res is None:
+                                                        continue
 
-                                    filePrefix = f'{outputFolder}/{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_fd={forecasting_data}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{baseMode}_{embeddingsOnly}_{learnerName}_shd_{shuffleHD}_{surveyType}_({dimY})'
-                                    saveMatricesToExcel(matrices, headers, filePrefix, row_names, col_names, green_max_flags, featuresMatrix)
+                                                    curIIdx = models_to_idx[modelKey]
+                                                    curStepsJ = currentStepsAhead[j]
+                                                    curJIdx = nStepsAhead.index(curStepsJ)
 
-                                    targetFilePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_{'dummy' if isDummy else 'no_dummy'}_{surveyType}'
-                                    copy_sheet_into_target(f'{filePrefix}.xlsx', f'{outputFolder}/all_{targetFilePrefix}.xlsx')
+                                                    relativeRMSEGain[curIIdx, curJIdx] = res['relativeRMSEGain']
+                                                    llmRMSE[curIIdx, curJIdx] = res['llmRMSE']
+                                                    minloo[curIIdx, curJIdx] = res['minloo']
+                                                    loom[curIIdx, curJIdx] = res['loom']
+                                                    shareOfLLMBetter[curIIdx, curJIdx] = res['shareOfLLMBetter']
+                                                    shareOfBestPoint[curIIdx, curJIdx] = res['shareOfBestPoint']
+                                                    pValueCWTest[curIIdx, curJIdx] = res['pValueCWTest']
+                                                    dieboldMarianoTest[curIIdx, curJIdx] = res['pValueDBTest']
+                                                    if not isOOS:
+                                                        adjRSquared[curIIdx, curJIdx] = res['adjRSquared']
+
+                                            filePrefix = f'{outputFolder}/{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_fd={forecasting_data}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{baseMode}_{embeddingsOnly}_{learnerName}_shd_{shuffleHD}_{surveyType}_{'shflY' if shuffleY else 'trueY'}{modifier}_({dimY})'
+                                            saveMatricesToExcel(matrices, headers, filePrefix, row_names, col_names, green_max_flags, featuresMatrix)
+
+                                            targetFilePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_{'dummy' if isDummy else 'no_dummy'}_{surveyType}_{'shflY' if shuffleY else 'trueY'}{modifier}'
+                                            copy_sheet_into_target(f'{filePrefix}.xlsx', f'{outputFolder}/all_{targetFilePrefix}.xlsx')

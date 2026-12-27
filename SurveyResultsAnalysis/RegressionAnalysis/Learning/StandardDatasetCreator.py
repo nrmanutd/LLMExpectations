@@ -49,6 +49,16 @@ class StandardDatasetCreator(BaseDatasetCreator):
     строк блока _extras. "reverse": первая дата меняется с последней и т.д.
     Оба режима используют весь отобранный период, включая будущее: только
     для placebo. При одинаковом наборе дат и seed перестановка воспроизводима.
+
+    shuffleY=True: после отбора строк для данного горизонта переставляется
+    только Y по всей выборке, до разбиения OOS. Не меняет лаги, YT или даты.
+    Для базы и модели с LLM используйте одинаковые даты и shuffleSeed.
+
+    shuffleY="circular": сдвиг Y вправо по кольцу после всех фильтров.
+    yShift=None — случайный допустимый сдвиг по shuffleSeed; иначе задайте
+    конкретное число строк из allowed_y_shifts(df). Для ИО в уровнях
+    исключаем сдвиги, где хотя бы одна цель совпадёт по месяцу с её лагом.
+    Оба вида перестановки — глобальные диагностические эксперименты.
     """
     def __init__(self, inflationExpectations, inflationProvider, usdrubRateProvider,
                  keyRateProvider, inflationExpectationsProvider, embeddings, distributions,
@@ -58,13 +68,25 @@ class StandardDatasetCreator(BaseDatasetCreator):
                  surveyLeadDays=7, requireReleaseDates=False,
                  cpiMode="month_start", cpiFeatureScale="annualized",
                  cpiDuplicatePolicy="latest", cpiMonthAnchor="survey",
-                 shuffleHardData: bool | str = False, shuffleSeed: int = 42):
+                 shuffleHardData: bool | str = False, shuffleSeed: int = 42,
+                 shuffleY: bool | str = False, yShift: int | None = None):
         if not isinstance(shuffleHardData, (bool, np.bool_)) and not (
                 isinstance(shuffleHardData, str) and shuffleHardData == "reverse"):
             raise ValueError('shuffleHardData: False, True или "reverse"')
         if (isinstance(shuffleSeed, (bool, np.bool_))
                 or not isinstance(shuffleSeed, (int, np.integer)) or shuffleSeed < 0):
             raise ValueError("shuffleSeed должен быть целым >= 0")
+        if isinstance(shuffleY, (bool, np.bool_)):
+            shuffleY = bool(shuffleY)
+        elif not isinstance(shuffleY, str) or shuffleY != "circular":
+            raise ValueError('shuffleY: True, False или "circular"')
+        if yShift is not None:
+            if (shuffleY != "circular" or isinstance(yShift, (bool, np.bool_))
+                    or not isinstance(yShift, (int, np.integer)) or yShift < 1):
+                raise ValueError('yShift — целое число > 0 только для shuffleY="circular"')
+            yShift = int(yShift)
+        self.shuffleY = shuffleY
+        self.yShift = yShift
         self.shuffleHardData = shuffleHardData
         self.shuffleSeed = int(shuffleSeed)
         if cpiDuplicatePolicy not in ("latest", "error"):
@@ -376,7 +398,48 @@ class StandardDatasetCreator(BaseDatasetCreator):
         df = pd.DataFrame(rows)
         if self.shuffleHardData:
             self._shuffle_hard_data(df, hard_columns)
+        if self.shuffleY:
+            # Свой поток для Y: даже при shuffleHardData=True перестановки
+            # не привязаны друг к другу. При повторном вызове для базы
+            # тот же seed воспроизводит тот же порядок на тех же датах.
+            rng = np.random.default_rng([self.shuffleSeed, 1])
+            if self.shuffleY == "circular":
+                choices = self.allowed_y_shifts(df)
+                if not choices:
+                    raise ValueError("Нет допустимых ненулевых сдвигов Y для этой выборки.")
+                shift = self.yShift if self.yShift is not None else int(rng.choice(choices))
+                if shift not in choices:
+                    raise ValueError(f"Сдвиг {shift} вне диапазона или совмещает Y с лагом. "
+                                     "Выберите одно из значений allowed_y_shifts(df).")
+                df["Y"] = np.roll(df["Y"].to_numpy(), shift)
+                self.last_diagnostics.update(
+                    shuffle_y_mode="circular", y_shift=shift, n_allowed_shifts=len(choices))
+            else:
+                df["Y"] = rng.permutation(df["Y"].to_numpy())
+            self.last_diagnostics.update(shuffle_y=True, shuffle_y_seed=self.shuffleSeed)
         return df
+
+    def allowed_y_shifts(self, df: pd.DataFrame) -> list[int]:
+        """Сдвиги вправо на 1..N-1 строк, без прямого совпадения Y и лага ИО.
+
+        Для y[i] = original_y[(i - shift) % N] запрещаем shift = (i - j) % N,
+        если месяц цели строки j служит лагом в строке i. Даты и исходные
+        значения X не сдвигаются. В режиме delta меняется только дельта Y.
+        """
+        n = len(df)
+        if n < 2:
+            return []
+        allowed = np.ones(n, dtype=bool)
+        allowed[0] = False
+        if self.targetVariable == "IE" and not self.isDelta:
+            targets = pd.Index(df["target_month"])
+            for feature in ("X01", "X02", "X03", "X04", "X05", "X06", "X51"):
+                if feature not in df:
+                    continue
+                j = targets.get_indexer(df[f"source_{feature}_month"])
+                i = np.flatnonzero(j >= 0)
+                allowed[(i - j[i]) % n] = False
+        return np.flatnonzero(allowed).tolist()
 
     def _shuffle_hard_data(self, df, columns):
         """Меняет блок Hard Data на месте, не меняя порядок прогнозных дат."""

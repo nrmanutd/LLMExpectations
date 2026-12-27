@@ -14,8 +14,10 @@ aitunnelUrl = 'https://api.aitunnel.ru/v1/'
 llmPath = 'LLMModels'
 #datedGptPath = Path(f'{llmPath}\\datedgpt')
 datedGptPath = Path(f'E:\\Work\\LLMExpectations\\LLMModels\\datedgpt')
-chronoPath = Path(f'{llmPath}\\chrono')
-pitPath = Path(f'{llmPath}\\pit')
+chronoPath = Path(f'E:\\Work\\LLMExpectations\\LLMModels\\chrono')
+pitPath = Path(f'E:\\Work\\LLMExpectations\\LLMModels\\pit')
+pit15Path = Path(f'{llmPath}\\pit15b')
+pit4Path = Path(f'{llmPath}\\pit4b')
 #pitPath = Path(f'E:\\Work\\LLMExpectations\\LLMModels\\pit')
 
 rlmsToInflationRegionsPath = Path(f'data/rlmsToInflationRegionsMapping.txt')

@@ -13,14 +13,15 @@ from SurveyLogic.Surveyers.LocalModelSurveyers.NumericProbabilityScorer import (
 
 
 class DatedGPTSurveyer(LocalVintageSurveyer):
-    def __init__(self, modelDir, logger, max_new_tokens=12, temperature=0.7, top_p=1.0,
+    def __init__(self, modelDir, logger, fixedYears: list[int], max_new_tokens=12, temperature=0.7, top_p=1.0,
                  debug=True, mode="distribution",
                  numeric_min=-10, numeric_max=100, statistic="mean",
                  numeric_mass_threshold=0.0,
                  answer_prefix=DEFAULT_ANSWER_PREFIX,
                  scoring_batch_size=8, scoring_backend="auto", scoring_full_batch_size=1,
                  save_embedding=False, save_numeric_distribution=False):
-        super().__init__((date(y, 12, 31) for y in range(2013, 2025)), logger)
+        yearsRange = fixedYears if len(fixedYears) > 0 else range(2013, 2025)
+        super().__init__((date(y, 12, 31) for y in yearsRange), logger)
         self.save_embedding = bool(save_embedding)
         self.save_numeric_distribution = bool(save_numeric_distribution)
         if mode == "free" and (self.save_embedding or self.save_numeric_distribution):
