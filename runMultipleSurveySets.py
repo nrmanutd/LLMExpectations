@@ -27,9 +27,7 @@ surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDa
 #surveyDates = getDatesRowWithMonthlyStep('2020.12.01', '2021.01.01')
 #surveyDates = getDatesRowWithWeeklyStep('2022.03.12', '2022.05.07')
 
-#models = ['pit', 'chrono', 'datedgpt', 'pit15']
-#models = ['pit15']
-models = ['pit4']
+models = ['pit', 'chrono', 'datedgpt', 'pit15', 'pit4']
 #models = ['random_2048', 'random_1536', 'random_4096']
 
 lagMonth = 12
@@ -87,6 +85,10 @@ for llmModifier in llmModifiers:
                         currentPeriod = periods[k]
                         currentPrompt = cfgs[i][1]
 
+                        if 'lag' in modifier and currentPrompt == 'harddata_only':
+                            logger.logDebug(f'Skipping lag and harddata_only for model {currentModel}')
+                            continue
+
                         experimentUniqueName=f'local_{currentModel}_llm_cbr_dates{modifier}{llmModifier}_emb_{currentPrompt}_{offsetDays}d_{currentPeriod}'
                         cfg = cfgs[i][0]
                         cfg.InflationExpectationsPeriod = currentPeriod
@@ -106,10 +108,6 @@ for llmModifier in llmModifiers:
                             promptBuilder = promptBuilder
                         else:
                             raise ValueError(f'Unknown modifier: {modifier}')
-
-                        if 'lag' in modifier and currentPrompt == 'harddata_only':
-                            logger.logDebug(f'Skipping lag and harddata_only for model {currentModel}')
-                            continue
 
                         #runner = createAsyncSurveyRunner(profilesFolder, systemPromptBuilder, promptBuilder, surveySerializer, surveyer, profilesCount, logger)
                         runner = createSingleProfileBasedAsyncRunner(profilesFolder, systemPromptBuilder, promptBuilder, surveySerializer, surveyer, logger)
