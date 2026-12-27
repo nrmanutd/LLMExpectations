@@ -3,6 +3,7 @@ from abc import abstractmethod
 from datetime import date
 from threading import Lock
 
+from Logging.BaseLogger import BaseLogger
 from SurveyLogic.SurveyResults.InflationSurveyRespond import InflationSurveyRespond
 from SurveyLogic.Surveyers.BaseSurveyer import BaseSurveyer
 
@@ -10,13 +11,14 @@ from SurveyLogic.Surveyers.BaseSurveyer import BaseSurveyer
 class LocalVintageSurveyer(BaseSurveyer):
     """One instance per GPU. All calls share the currently loaded vintage."""
 
-    def __init__(self, cutoffs, logger):
+    def __init__(self, cutoffs, logger: BaseLogger):
         self._cutoffs = sorted(cutoffs)
         self.logger = logger
         self._lock = Lock()
         self._active_cutoff = None
 
     def select_vintage(self, surveyDate: date) -> date:
+
         for cutoff in reversed(self._cutoffs):
             if cutoff < surveyDate:
                 return cutoff

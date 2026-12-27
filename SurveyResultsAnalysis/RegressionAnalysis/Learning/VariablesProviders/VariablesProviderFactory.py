@@ -4,24 +4,24 @@ from SurveyResultsAnalysis.RegressionAnalysis.Learning.VariablesProviders.Survey
 
 
 def getTotalNumberOfTokens(modelKey) -> int:
-    if 'DatedGPT' in modelKey:
+    if modelKey.startswith('DatedGPT'):
         return 2048
 
-    if 'Chrono' in modelKey:
+    if modelKey.startswith('Chrono'):
         return 1536
 
-    if 'PITGPT 4b' or 'PITGPT base 4b' in modelKey:
+    if modelKey.startswith('PITGPT 4b') or modelKey.startswith('PITGPT base 4b'):
         return 4096
 
-    if 'PITGPT 1.5b' in modelKey:
+    if modelKey.startswith('PITGPT 1.5b'):
         return 1536
 
-    if 'RandomGen' in modelKey:
+    if modelKey.startswith('RandomGen'):
         match = re.search(r"RandomGen\s+(\d+)_", modelKey)
         dim = int(match.group(1))
         return dim
 
-    if 'random' in modelKey:
+    if modelKey.startswith('random'):
         dim = modelKey.replace('Random ', '').replace(' (random, 7d)', '')
         return int(dim)
 
@@ -42,6 +42,7 @@ class VariablesProviderFactory:
                 result.append('X3')
 
             contextLength = getTotalNumberOfTokens(modelKey)
+            print(f'Model: {modelKey}, contextLength: {contextLength}')
             for i in range(contextLength):
                 result.append(f'X_emb_{i}')
 

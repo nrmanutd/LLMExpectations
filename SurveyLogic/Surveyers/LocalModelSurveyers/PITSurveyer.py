@@ -16,10 +16,13 @@ from SurveyLogic.Surveyers.LocalModelSurveyers.NumericProbabilityScorer import (
     NumericProbabilityScorer, select_backend,
 )
 
-CUTOFFS = {}
-for year in range(2013, 2025):
-    month = 11 if year == 2015 else 12
-    CUTOFFS[year] = date(year, month, calendar.monthrange(year, month)[1])
+def generateCutoffs(r: list[int]):
+    cutoffs = {}
+    for year in r:
+        month = 11 if year == 2015 else 12
+        cutoffs[year] = date(year, month, calendar.monthrange(year, month)[1])
+
+    return cutoffs
 
 def parse_percent(raw):
     match = re.fullmatch(r"\s*([+-]?\d+(?:[.,]\d+)?)\s*%?\s*", raw)
@@ -31,7 +34,12 @@ def parse_percent(raw):
     return value
 
 def model_name(year):
-    return f"PIT-4B-FT-{CUTOFFS[year]:%Y%m}"
+    cutoffs = {}
+    for year in range(2013, 2025):
+        month = 11 if year == 2015 else 12
+        cutoffs[year] = date(year, month, calendar.monthrange(year, month)[1])
+
+    return f"PIT-4B-FT-{cutoffs[year]:%Y%m}"
 
 class PITSurveyer(LocalVintageSurveyer):
     def __init__(self, modelDir, logger, fixedYears: list[int], max_new_tokens=64, temperature=0.7, top_p=0.9,
@@ -43,8 +51,9 @@ class PITSurveyer(LocalVintageSurveyer):
                  save_embedding=False, save_numeric_distribution=False,
                  debug_nan=False, debug_rms_norm=False, rms_norm_fp32=False,
                  residual_fp32=False):
-        yearsRange = fixedYears if len(fixedYears) > 0 else CUTOFFS.values()
-        super().__init__(yearsRange, logger)
+        yearsRange = generateCutoffs(fixedYears) if len(fixedYears) > 0 else generateCutoffs(list(range(2013, 2025)))
+        logger.logDebug(f'Cutoffs for pit: {yearsRange}')
+        super().__init__(yearsRange.values(), logger)
         self.debug_nan = bool(debug_nan)
         self.debug_rms_norm = bool(debug_rms_norm)
         self.rms_norm_fp32 = bool(rms_norm_fp32)

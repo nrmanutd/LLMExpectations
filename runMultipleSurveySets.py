@@ -20,20 +20,22 @@ profilesFolder = Path('./data/Target profiles')
 logger = SimpleLogger()
 #profilesCount = 100
 
-surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays, start_date=datetime.strptime('2014.01.01', '%Y.%m.%d'))
-#surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays, start_date=datetime.strptime('2015.12.01', '%Y.%m.%d'), end_date=datetime.strptime('2016.01.01', '%Y.%m.%d'))
+#surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays, start_date=datetime.strptime('2014.01.01', '%Y.%m.%d'))
+surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays, start_date=datetime.strptime('2023.01.01', '%Y.%m.%d'), end_date=datetime.strptime('2024.01.01', '%Y.%m.%d'))
 #surveyDates = extractDatesFromFile(configuration.inflationSurveysDates, offsetDays=offsetDays)
 
 #surveyDates = getDatesRowWithMonthlyStep('2020.12.01', '2021.01.01')
 #surveyDates = getDatesRowWithWeeklyStep('2022.03.12', '2022.05.07')
 
-models = ['pit', 'chrono', 'datedgpt', 'pit15', 'pit4']
+#models = ['pit', 'chrono', 'datedgpt', 'pit15', 'pit4']
+models = ['pit']
 #models = ['random_2048', 'random_1536', 'random_4096']
 
 lagMonth = 12
 constantdate = surveyDates[0]#None
 
-modifiers = ['', '_const_date', f'_lag_{lagMonth}m']
+#modifiers = ['', '_const_date', f'_lag_{lagMonth}m']
+modifiers = [f'_lag_{lagMonth}m']
 
 cfgNewsAndData = ExperimentsConfiguration(
     useMarkerGoods=True,
@@ -62,7 +64,7 @@ cfgs = [
     #(randomCfg, 'random')
 ]
 
-llmModifiers = ['', '_LLM_2013']
+llmModifiers = ['']#['_LLM_2013']#''
 
 periods = ['1 week', '1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '1 year']
 #periods = [ '1 week', '1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '1 year', '1.5 years', '2 years', '3 years']

@@ -25,8 +25,8 @@ rootFolder = Path('data/SurveyResults/')
 outputFolder = Path('ForecastingResults')
 logger = SimpleLogger()
 
-modifiers = ['_lag_12m']#modifier = ''#'_const_date'#|''|'_lag_12m'
-data_types = ['hard_data', 'only_new_data (2)', 'only_new_data (6)']#data_type = 'hard_data' #'only_new_data (6)'|only_new_data (2)|'custom_data'|hard_data|empty
+modifiers = ['', '_const_date', '_lag_12m']#modifier = ''#'_const_date'#|''|'_lag_12m'
+data_types = ['hard_data', 'only_new_data (6)', 'only_new_data (2)']#data_type = 'hard_data' #'only_new_data (6)'|only_new_data (2)|'custom_data'|hard_data|empty
 
 for modifier in modifiers:
     for data_type in data_types:
@@ -229,8 +229,8 @@ for modifier in modifiers:
                                                     if not isOOS:
                                                         adjRSquared[curIIdx, curJIdx] = res['adjRSquared']
 
-                                            filePrefix = f'{outputFolder}/{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_fd={forecasting_data}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{baseMode}_{embeddingsOnly}_{learnerName}_shd_{shuffleHD}_{surveyType}_{'shflY' if shuffleY else 'trueY'}{modifier}_({dimY})'
+                                            filePrefix = f'{outputFolder}/{'avg' if averagingMode else ''}_{data_type}_{var}_{excludeDate[0]}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_fd={forecasting_data}_cutoff_date={cutoffs[0]}_{'dummy' if isDummy else 'no_dummy'}_{baseMode}_{embeddingsOnly}_{learnerName}_shd_{shuffleHD}_{surveyType}_{'shflY' if shuffleY else 'trueY'}{modifier}_t_({dimY})'
                                             saveMatricesToExcel(matrices, headers, filePrefix, row_names, col_names, green_max_flags, featuresMatrix)
 
-                                            targetFilePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_{'dummy' if isDummy else 'no_dummy'}_{surveyType}_{'shflY' if shuffleY else 'trueY'}{modifier}'
+                                            targetFilePrefix = f'{'avg' if averagingMode else ''}_{data_type}_{'delta' if isDelta else 'level'}_{'oos' if isOOS else 'in sample'}_{'expanding' if isExpandingOOS else 'fixed split'}_{'dummy' if isDummy else 'no_dummy'}_{surveyType}_{'shflY' if shuffleY else 'trueY'}{modifier}_t'
                                             copy_sheet_into_target(f'{filePrefix}.xlsx', f'{outputFolder}/all_{targetFilePrefix}.xlsx')
