@@ -109,8 +109,8 @@ def getDatesFromStrings(dates: list[str]):
     return [datetime.strptime(x, '%d.%m.%Y') for x in dates]
 
 def copyPromptTemplatesToFolder(promptFolder: Path, resultsFolder: Path):
-    #if resultsFolder.exists():
-    #    shutil.rmtree(resultsFolder)
+    if resultsFolder.exists():
+        shutil.rmtree(resultsFolder)
     resultsFolder.mkdir(parents=True, exist_ok=True)
 
     # Находим все .txt файлы

@@ -4,11 +4,20 @@ r = ForecastRobustness(e_llm, e_base, horizon=nMonth)
 dm = r.diebold_mariano_test()                 # Bartlett, L=h-1, HLN, t(T-1)
 cw = r.clark_west_test()                      # Bartlett, L=h-1, N(0,1)
 dm_old = r.diebold_mariano_test(hac_lags=3, hln=False)
+Дополнительно после fit_oos обеих моделей, внутри process_one_j:
+report = r.save_time_report("ForecastingResults/chrono_cbr", service=surveyRegressionService,
+                            title="ИО · Chrono CBR", scale=100, unit="п.п.")
+# scale=100: ошибки в долях. Уже в п.п. → scale=1.
+# Для IE: horizon = curNMonth (1 = неделя, 13 = 12 месяцев + неделя).
+# service использует last_oos_audit: D → target_month. Без service/target_month
+# группировка идёт по датам индекса, без догадок о горизонте или дате вопроса.
+# Только экспорт использует matplotlib, openpyxl и Pillow. Старые методы не меняются.
 Оба ряда: actual - forecast, одна пара на волну, одинаковый факт.
 Один шаг — одна следующая волна OOS, а не календарный месяц.
 Для XGBoost p-values приближённые; CW — дополнительная диагностика.
 """
 import warnings
+from pathlib import Path
 import numpy as np
 import pandas as pd
 from scipy import stats
@@ -452,3 +461,263 @@ class ForecastRobustness:
             "loo_results": rows, "loo_summary": loo, "bootstrap_summary": boot,
             "clark_west": cw, "diebold_mariano": dm,
         }
+
+    @staticmethod
+    def target_months_from_audit(service):
+        """Снимок календаря из последнего _plan; вызывать внутри того же joblib worker."""
+        audit = getattr(service, "last_oos_audit", None)
+        if audit is None or not {"D", "target_month"}.issubset(audit.columns):
+            raise ValueError("Нет last_oos_audit с D и target_month. Передайте target_month явно.")
+        if "status" in audit:
+            audit = audit.loc[audit["status"] == "test"]
+        return audit.set_index("D", verify_integrity=True)["target_month"].copy()
+
+    def cumulative_loss_difference(self, *, target_month=None, service=None, scale=1.0):
+        """По каждой дате: ошибки, квадраты, накопленные SSE и разность SSE базы и LLM.
+        target_month — Series: индекс = исходная метка OOS, значение = месяц цели.
+        Можно вместо неё передать service с last_oos_audit. Без обоих аргументов
+        календарь берётся из индекса, который обычно означает дату прогноза D.
+        scale=100 переводит ошибки из долей в п.п. до возведения в квадрат.
+        """
+        if not np.isfinite(scale) or scale <= 0:
+            raise ValueError("scale должен быть положительным и конечным.")
+        if service is not None:
+            if target_month is not None:
+                raise ValueError("Укажите либо service, либо target_month.")
+            target_month = self.target_months_from_audit(service)
+        idx = self.errors.index
+        key = idx
+        if target_month is not None:
+            if not isinstance(target_month, pd.Series) or not target_month.index.is_unique:
+                raise ValueError("target_month: нужна Series с уникальным индексом дат выпуска.")
+            key = pd.Index(target_month.reindex(idx))
+        if key.hasnans:
+            raise ValueError("Нет даты для части ошибок: проверьте соответствие D и target_month.")
+        if not isinstance(key, (pd.PeriodIndex, pd.DatetimeIndex)):
+            text = key.astype(str)
+            if not text.str.fullmatch(
+                    r"(?:\d{4}-\d{2}(?:-\d{2}(?:[ T].*)?)?|\d{1,2}\.\d{1,2}\.\d{4}|\d{6}|\d{8})"
+            ).all():
+                raise ValueError("Для анализа по годам нужны даты. Для номеров волн задайте "
+                                 "target_month=pd.Series(месяцы, index=e_llm.index).")
+        _, labels = _periods(key)
+        months = pd.PeriodIndex(labels, freq="M")
+        if months.hasnans:
+            raise ValueError("Пропущен месяц наблюдения.")
+        if target_month is not None and not months.is_monotonic_increasing:
+            raise ValueError("Месяцы целей не соответствуют порядку OOS. Проверьте target_month.")
+        data = pd.DataFrame({
+            "oos_label": idx.astype(str), "month": months.astype(str), "year": months.year,
+            "e_base": self.e_base.to_numpy() * scale, "e_llm": self.e_llm.to_numpy() * scale,
+        }).sort_values("month", kind="stable", ignore_index=True)
+        with np.errstate(over="raise", invalid="raise"):
+            for key in ("base", "llm"):
+                data["se_" + key] = data["e_" + key] ** 2
+                data["cum_sse_" + key] = data["se_" + key].cumsum()
+            data["delta_sse"] = data["se_base"] - data["se_llm"]
+            data["cum_delta_sse"] = data["delta_sse"].cumsum()
+        data.attrs["calendar"] = "target_month" if target_month is not None else "index"
+        return data
+
+    @staticmethod
+    def _year_stats(data):
+        """Оценка на уже полученных прогнозах, без повторного обучения."""
+        def metrics(df):
+            if df.empty:
+                return np.nan, np.nan, np.nan, np.nan
+            base, llm = np.sqrt(df["se_base"].mean()), np.sqrt(df["se_llm"].mean())
+            if base == 0:
+                return base, llm, np.nan, np.nan
+            return base, llm, 1 - llm/base, 1 - (llm/base)**2
+
+        base, llm, full, sse = metrics(data)
+        if base == 0:
+            raise ValueError("SSE базы равна нулю: относительный выигрыш не определён.")
+        rows = []
+        for year, part in data.groupby("year", sort=True):
+            other = data.loc[data["year"] != year]
+            b, l, gain, sse_gain = metrics(other)
+            _, _, annual, _ = metrics(part)
+            rows.append(dict(
+                excluded_year=int(year), n_excluded=len(part), n_kept=len(other),
+                rmse_base=b, rmse_llm=l, rmse_gain=gain, rmse_gain_percent=100*gain,
+                sse_gain=sse_gain, sse_gain_percent=100*sse_gain,
+                impact_pp=100*(full-gain), year_delta_sse=part["delta_sse"].sum(),
+                year_only_gain_percent=100*annual,
+                status="no_remaining_data" if other.empty else "zero_base" if b == 0 else "ok",
+            ))
+        years = pd.DataFrame(rows).set_index("excluded_year")
+        g = years["rmse_gain"].dropna()
+        worst = int(g.idxmin()) if len(g) else None
+        summary = dict(
+            calendar=data.attrs["calendar"], n_obs=len(data), n_years=len(years),
+            full_rmse_base=base, full_rmse_llm=llm, full_rmse_gain=full,
+            full_rmse_gain_percent=100*full, full_sse_gain=sse,
+            total_delta_sse=data["delta_sse"].sum(),
+            n_valid=len(g), n_positive=int((g > 0).sum()),
+            share_positive=(g > 0).mean() if len(g) else np.nan,
+            worst_excluded_year=worst, loyo_min_rmse_gain=g.min(),
+            loyo_min_rmse_gain_percent=100*g.min(), loyo_max_rmse_gain_percent=100*g.max(),
+            loyo_median_rmse_gain_percent=100*g.median(),
+        )
+        return years, summary
+
+    def leave_one_year_out_gain(self, *, target_month=None, service=None, scale=1.0):
+        """Возвращает (таблица, сводка). Исключает из оценки все точки одного года.
+        Включает неполные годы. n_excluded — число реально исключённых прогнозов.
+        Положительный impact_pp: без этого года общий RMSE Gain уменьшается.
+        year_delta_sse и year_only_gain_percent относятся ТОЛЬКО к исключённому году.
+        Неприменимые исключения не входят в знаменатель share_positive.
+        """
+        return self._year_stats(self.cumulative_loss_difference(
+            target_month=target_month, service=service, scale=scale))
+
+    def plot_cumulative_loss_difference(self, *, target_month=None, service=None,
+                                        scale=1.0, unit="", title=None, path=None):
+        """Рисует график и возвращает matplotlib Figure; path необязателен."""
+        data = self.cumulative_loss_difference(target_month=target_month, service=service, scale=scale)
+        years, stats = self._year_stats(data)
+        fig = self._time_figure(data, years, stats, title, unit)
+        if path is not None:
+            path = Path(path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fig.savefig(path, dpi=160)
+        return fig
+
+    def _time_figure(self, data, years, summary, title, unit):
+        from matplotlib.figure import Figure
+        from matplotlib.dates import DateFormatter, YearLocator, MonthLocator
+        from matplotlib.ticker import FuncFormatter, MaxNLocator
+        from textwrap import fill
+        ink, gray, green, red, grid = "#162F46", "#49647A", "#007B69", "#B44333", "#DCE5EB"
+        target = summary["calendar"] == "target_month"
+        caption = "Месяц цели" if target else "Месяц по индексу ошибок"
+        title = fill(title or "Сравнение прогнозов", 78)
+        extra = 0.33 * title.count("\n")
+        fig = Figure(figsize=(11.5, 7.7 + extra), facecolor="white")
+        height = fig.get_figheight()
+        def txt(y, text, size, color=ink, bold=False):
+            fig.text(.08, y/height, text, fontsize=size, color=color,
+                     weight="bold" if bold else "normal", va="top")
+        txt(7.48+extra, title, 16, bold=True)
+        txt(7.08, f"{caption}: {data.month.iloc[0]} — {data.month.iloc[-1]}    |    "
+            f"N = {len(data)}    |    h = {self.horizon}    |    "
+            f"RMSE Gain: {summary['full_rmse_gain_percent']:+.2f}%", 11, gray)
+        top = fig.add_axes([.08, 3.94/height, .89, 2.28/height])
+        bottom = fig.add_axes([.08, .96/height, .89, 1.94/height])
+        txt(6.65, "Накопленная разность квадратов ошибок" + (f", ({unit})²" if unit else ""),
+            12, bold=True)
+        txt(3.32, "RMSE Gain без указанного года, %", 12, bold=True)
+        for ax in (top, bottom):
+            for spine in ax.spines.values():
+                spine.set_visible(False)
+            ax.tick_params(length=0, colors=gray, labelsize=9, pad=6)
+            ax.grid(axis="y", color=grid, lw=.8)
+            ax.set_axisbelow(True)
+            ax.axhline(0, color=gray, lw=1, zorder=2)
+            ax.yaxis.set_major_locator(MaxNLocator(nbins=5, min_n_ticks=3))
+        x = pd.to_datetime(data.month, format="%Y-%m")
+        y = data.cum_delta_sse.to_numpy()
+        top.plot(x, y, color=ink, lw=1.8, zorder=3)
+        top.scatter(x, y, color=ink, s=6, zorder=3)
+        for above, color in [(y>=0, green), (y<=0, red)]:
+            top.fill_between(x, y, 0, where=above, interpolate=True, color=color, alpha=.16)
+        top.scatter(x.iloc[-1], y[-1], color=green if y[-1]>=0 else red, s=33, zorder=4)
+        top.margins(x=.02, y=.12)
+        span = (x.iloc[-1]-x.iloc[0]).days
+        if span >= 730:
+            top.xaxis.set_major_locator(YearLocator(max(1, int(np.ceil(span/365.25/14)))))
+            top.xaxis.set_major_formatter(DateFormatter("%Y"))
+        else:
+            top.xaxis.set_major_locator(MonthLocator(interval=max(1, int(np.ceil(span/365.25)))))
+            top.xaxis.set_major_formatter(DateFormatter("%m.%y"))
+        top.grid(axis="x", color=grid, lw=.5)
+        top.yaxis.set_major_formatter(FuncFormatter(lambda v, pos: f"{v:.4g}"))
+        values = years.rmse_gain_percent.to_numpy()
+        ticks = np.arange(len(years))
+        bottom.bar(ticks, values, width=.66, color=[green if v>=0 else red for v in values])
+        bottom.set_xticks(ticks, [str(y) for y in years.index], rotation=45 if len(years)>16 else 0)
+        bottom.margins(x=.025, y=.28)
+        bottom.axhline(summary["full_rmse_gain_percent"], color=ink, ls="--", lw=1.2)
+        for tick, val in zip(ticks, values):
+            if not np.isfinite(val) or len(years)<=16:
+                bottom.annotate(f"{val:+.1f}" if np.isfinite(val) else "н/д",
+                                (tick, val if np.isfinite(val) else 0), xytext=(0, -5 if val<0 else 5),
+                                textcoords="offset points", ha="center",
+                                va="top" if val<0 else "bottom", fontsize=9, color=ink,
+                                bbox=dict(facecolor="white", edgecolor="none", pad=.4, alpha=.9))
+        txt(.47, "Верх: рост линии — меньше ошибка у модели с LLM; снижение — у базы. Ноль означает равенство накопленных потерь.", 9, gray)
+        txt(.26, "Низ: пунктир — выигрыш на всей выборке. Год исключается только из оценки, без переобучения.", 9, gray)
+        return fig
+
+    def save_time_report(self, output_dir, *, target_month=None, service=None,
+                         scale=1.0, unit="", title=None):
+        """Сохраняет XLSX и PNG. Для каждого вызова создаёт отдельную подпапку.
+        Возвращает словарь с путями, сводкой и обеими таблицами в памяти.
+        Используйте отдельный output_dir или title для каждого эксперимента.
+        """
+        from tempfile import mkdtemp
+        from io import BytesIO
+        from openpyxl.drawing.image import Image
+        from openpyxl.styles import Font, PatternFill
+        from openpyxl.utils import get_column_letter
+        data = self.cumulative_loss_difference(target_month=target_month, service=service, scale=scale)
+        years, summary = self._year_stats(data)
+        title = title or "Сравнение прогнозов"
+        summary.update(title=title, horizon=self.horizon, scale=scale, unit=unit)
+        fig = self._time_figure(data, years, summary, title, unit)
+        buffer = BytesIO()
+        fig.savefig(buffer, format="png", dpi=160)
+        fig.clear()
+        root = Path(output_dir)
+        root.mkdir(parents=True, exist_ok=True)
+        folder = Path(mkdtemp(prefix=f"h{self.horizon:02d}_", dir=root))
+        png, book = folder / "time.png", folder / "time.xlsx"
+        png.write_bytes(buffer.getvalue())
+        with pd.ExcelWriter(book, engine="openpyxl") as writer:
+            pd.DataFrame([summary]).T.rename_axis("metric").reset_index().rename(
+                columns={0:"value"}).to_excel(writer, sheet_name="Summary", index=False)
+            years.to_excel(writer, sheet_name="LOYO")
+            data.to_excel(writer, sheet_name="Errors", index=False)
+            for ws in writer.sheets.values():
+                ws.freeze_panes = "B2"
+                ws.sheet_view.showGridLines = False
+                if ws.title != "Summary":
+                    ws.auto_filter.ref = ws.dimensions
+                for j, col in enumerate(ws.columns, 1):
+                    header = col[0]
+                    header.fill = PatternFill("solid", fgColor="16354F")
+                    header.font = Font(color="FFFFFF", bold=True)
+                    ws.column_dimensions[get_column_letter(j)].width = min(
+                        65, max(16, len(str(header.value))+5, max(len(str(c.value)) for c in col)+2))
+                    for c in col[1:]:
+                        key = ws.cell(c.row, 1).value if ws.title=="Summary" else header.value
+                        if isinstance(c.value, float):
+                            c.number_format = "0.000000" if abs(c.value)>=0.0001 else "0.0000E+00"
+                            if str(key).endswith("_percent") or key=="impact_pp":
+                                c.number_format = '+0.00;-0.00;0.00'
+                            if key in ("rmse_gain_percent", "year_delta_sse", "cum_delta_sse") and c.value:
+                                c.fill = PatternFill("solid", fgColor="DCF2EB" if c.value>0 else "FBE4DF")
+            ws = writer.sheets["Summary"]
+            ws["D1"] = "Как читать таблицы"
+            ws["D1"].font = Font(bold=True, color="16354F")
+            ws.column_dimensions["D"].width = 105
+            for i, line in enumerate([
+                "LOYO: год убирается только из оценки. Уже построенные прогнозы не меняются.",
+                "excluded_year — исключённый год. n_excluded / n_kept — сколько прогнозов исключено / осталось.",
+                "rmse_base, rmse_llm и rmse_gain_percent считаются на остальных годах.",
+                "impact_pp = полный RMSE Gain минус RMSE Gain без года, в процентных пунктах.",
+                "year_only_gain_percent — RMSE Gain только в этом году; year_delta_sse — вклад года в общую сумму.",
+                "Errors: oos_label — исходная метка. month — месяц цели при calendar=target_month, иначе месяц индекса.",
+                "delta_sse = e_base² − e_llm². cum_delta_sse — накопленная сумма. Рост означает перевес LLM.",
+                "Суффикс _percent означает проценты, остальные gain и share_positive — доли.",
+                "Неполные годы включены. Пропуски не заполняются. Невычислимый выигрыш оставлен пустым.",
+                "worst_excluded_year — год, без которого RMSE Gain минимален.",
+            ], 2):
+                ws.cell(i, 4, line)
+            chart = writer.book.create_sheet("Chart")
+            chart.sheet_view.showGridLines = False
+            img = Image(buffer)
+            img.width, img.height = 1100, round(img.height * 1100/img.width)
+            chart.add_image(img, "B2")
+        return dict(summary=summary, yearly=years, cumulative=data, xlsx=book, png=png)

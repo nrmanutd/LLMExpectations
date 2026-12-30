@@ -5,6 +5,7 @@ import re
 import pandas as pd
 from joblib import Parallel, delayed
 
+from SurveyResultsAnalysis.RegressionAnalysis.Learning.ARElasticNetLearner import ARElasticNetLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.ARLearner import ARLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.ARRidgeLearner import ARRidgeLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.ARXLearner import ARXLearner
@@ -107,17 +108,27 @@ def getallHardAndLags(p: int, isDelta: bool, featuresMatrix):
 def getLearner(isDelta: bool, isDummy: bool, featuresMatrix, learnerType: str, datatype: str, forecasting_datatype: str, modelKey: str):
     forecastingProvider = VariablesProviderFactory.createForecastingVariablesProvider(forecasting_datatype, modelKey)
 
-    if 'XGBoost' in learnerType:
-        if 'only_new_data' in datatype:
-            p = int(datatype.replace('only_new_data (', '').replace(')', ''))
-            variablesProvider = RegressionVariablesProvider(isDelta, p)
-        elif 'empty' == datatype:
-            variablesProvider = SurveyVariableProvider([])
-        elif 'hard_data' == datatype:
-            variablesProvider = getallHardAndLags(6, isDelta, featuresMatrix)
-        else:
-            raise ValueError(f'Incorrect datatype: {datatype}')
+    if 'only_new_data' in datatype:
+        p = int(datatype.replace('only_new_data (', '').replace(')', ''))
+        variablesProvider = RegressionVariablesProvider(isDelta, p)
+    elif 'empty' == datatype:
+        variablesProvider = SurveyVariableProvider([])
+    elif 'hard_data' == datatype:
+        variablesProvider = getallHardAndLags(6, isDelta, featuresMatrix)
+    else:
+        raise ValueError(f'Incorrect datatype: {datatype}')
 
+    forecastingVariables = forecastingProvider.getBaseVariables(modelKey)
+    baseVariables = variablesProvider.getBaseVariables(modelKey)
+
+    targetModelVariables = (forecastingVariables + baseVariables, 'Y')
+    baseModelVariables = (baseVariables, 'Y')
+
+    if isDummy:
+        targetModelVariables[0].append('X7')
+        baseModelVariables[0].append('X7')
+
+    if 'XGBoost' in learnerType:
         if learnerType == 'XGBoost':
             learner = XGBoostLearner(isDummy)
         elif learnerType == 'XGBoostHS':
@@ -129,11 +140,7 @@ def getLearner(isDelta: bool, isDummy: bool, featuresMatrix, learnerType: str, d
 
         baseLearner = learner
     elif 'AR(' in learnerType:
-        p = int(learnerType.replace('AR(', '').replace(')', ''))
-        if p > 6:
-            raise ValueError(f'p for AR(p) should be <= 6, instead: {p}')
 
-        variablesProvider = RegressionVariablesProvider(isDelta, p)
         learner = ARLearner(isDummy, p)
         baseLearner = learner
     elif 'ARX(' in learnerType:
@@ -141,7 +148,6 @@ def getLearner(isDelta: bool, isDummy: bool, featuresMatrix, learnerType: str, d
         if p > 6:
             raise ValueError(f'p for ARX(p) should be <= 6, instead: {p}')
 
-        variablesProvider = getallHardAndLags(p, isDelta, featuresMatrix)
         learner = ARXLearner(isDummy, p)
         baseLearner = learner
     elif 'ARRidge(' in learnerType:
@@ -149,45 +155,41 @@ def getLearner(isDelta: bool, isDummy: bool, featuresMatrix, learnerType: str, d
         if p > 6:
             raise ValueError(f'p for ARRidge(p) should be <= 6, instead: {p}')
 
-        if 'only_new_data' in datatype:
-            p_data = int(datatype.replace('only_new_data (', '').replace(')', ''))
-            if p_data != p:
-                raise ValueError(f'Incorrect lags: by model is {p} and by data is {p_data}')
-
-            variablesProvider = RegressionVariablesProvider(isDelta, p)
-        else:
-            variablesProvider = getallHardAndLags(p, isDelta, featuresMatrix)
-
         arIdx = getARIdx(datatype, forecasting_datatype, modelKey)
         print(f'AR idx = {arIdx}')
         learner = ARRidgeLearner(isDummy, p, ar_indices=arIdx, ridge_indices=None)
         baseLearner = ARRidgeLearner(isDummy, p, ar_indices=range(p), ridge_indices=None)
 
     elif learnerType == 'Elastic Net':
-        variablesProvider = getallHardAndLags(2, isDelta, featuresMatrix)
         learner = ElasticNetLearner(isDummy)
         baseLearner = learner
+    elif learnerType == 'AR Elastic Net':
+        learner = ARElasticNetLearner(
+            isDummy=isDummy,
+            feature_names=targetModelVariables[0],
+            fraction=0.5,
+            l1_ratio=0.1,
+        )
+
+        baseLearner = ARElasticNetLearner(
+            isDummy=isDummy,
+            feature_names=baseModelVariables[0])
     elif learnerType == 'Ridge':
-        if 'only_new_data' in datatype:
-            p = int(datatype.replace('only_new_data (', '').replace(')', ''))
-            variablesProvider = RegressionVariablesProvider(isDelta, p)
-        else:
-            variablesProvider = getallHardAndLags(2, isDelta, featuresMatrix)
 
         learner = RidgeLearner(isDummy)
         baseLearner = learner
     elif learnerType == 'RW':
-        variablesProvider = RegressionVariablesProvider(isDelta, 2)
+
         learner = RandomWalkLearner(isDummy=isDummy)
         baseLearner = learner
     elif learnerType == 'HM':
-        variablesProvider = RegressionVariablesProvider(isDelta, 2)
+
         learner = HistoricalMeanLearner(isDummy)
         baseLearner = learner
     else:
         raise ValueError(f'Incorrect learner type {learnerType}')
 
-    return variablesProvider, forecastingProvider, learner, baseLearner
+    return targetModelVariables, baseModelVariables, learner, baseLearner
 
 def transformInputSurveys(averagingMode: bool, surveyResults, modellingResults, bucketSize: int):
     if not averagingMode:

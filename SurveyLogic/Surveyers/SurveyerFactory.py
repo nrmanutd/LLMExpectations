@@ -7,6 +7,7 @@ from SurveyLogic.Surveyers.AsyncSurveyer import AsyncSurveyer
 from SurveyLogic.Surveyers.BaseSurveyer import BaseSurveyer
 from SurveyLogic.Surveyers.LocalModelSurveyers.ChronoGPTSurveyer import ChronoGPTSurveyer
 from SurveyLogic.Surveyers.LocalModelSurveyers.ChronoLogic.ChronoGPTSurveyer import ChronoGPTSurveyer2
+from SurveyLogic.Surveyers.LocalModelSurveyers.DatedGPTContextSurveyer import DatedGPTContextSurveyer
 from SurveyLogic.Surveyers.LocalModelSurveyers.DatedGPTSurveyer import DatedGPTSurveyer
 from SurveyLogic.Surveyers.LocalModelSurveyers.PIT15BSurveyer import PIT15BSurveyer
 from SurveyLogic.Surveyers.LocalModelSurveyers.PITSurveyer import PITSurveyer
@@ -28,7 +29,9 @@ class SurveyerFactory(ABC):
         return AsyncSurveyer(modelToUse=model, key=aitunnel_key, logger=self.logger, baseUrl=configuration.aitunnelUrl, maxAttempts=maxAttempts)
 
     def createDatedGPTSurveyer(self, years: list[int]):
-        return DatedGPTSurveyer(configuration.datedGptPath, self.logger, scoring_backend='trie', debug=False, save_embedding=True, save_numeric_distribution=True, fixedYears=years)
+        #return DatedGPTSurveyer(configuration.datedGptPath, self.logger, scoring_backend='trie', debug=False, save_embedding=True, save_numeric_distribution=True, fixedYears=years)
+
+        return DatedGPTContextSurveyer(configuration.datedGptPath, self.logger, scoring_backend='trie', debug=False, save_embedding=True, save_numeric_distribution=True, fixedYears=years)
 
     def createChronoGPTSurveyer(self, years: list[int]):
         return ChronoGPTSurveyer(configuration.chronoPath, self.logger, temperature=0.3, trace_full=True, max_new_tokens=24, scoring_backend='trie', debug=False, save_embedding=True, save_numeric_distribution=True, fixedYears=years)

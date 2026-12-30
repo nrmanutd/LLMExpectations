@@ -8,7 +8,7 @@ from SurveyResultsAnalysis.RegressionAnalysis.ForecastRobustness import Forecast
 
 
 def process_one_j(j, survey, surveyRegressionService: BaseSurveyRegressionService, targetModelVariables, baseModelVariables,
-                  isOOS, isExpandingOOS, cutoff_date, nStepsAhead, calculateJustLLM, logger: BaseLogger):
+                  isOOS, isExpandingOOS, cutoff_date, nStepsAhead, calculateJustLLM, logger: BaseLogger, modelKey):
     curNMonth = nStepsAhead[j]
     logger.logDebug(f'nStepsAhead = {curNMonth}...')
 
@@ -42,6 +42,18 @@ def process_one_j(j, survey, surveyRegressionService: BaseSurveyRegressionServic
     loo_results, loo = fr.leave_one_out_gain()
     cw = fr.clark_west_test()
     db = fr.diebold_mariano_test()
+
+    if isOOS and isExpandingOOS:
+        report = fr.save_time_report(
+            output_dir="ForecastingResults/robustness",
+            service=surveyRegressionService,
+            scale=100,
+            unit="п.п.",
+            title=f"{modelKey} | nMonth={curNMonth}"
+        )
+
+        logger.logDebug(f"Excel: {report['xlsx']}")
+        logger.logDebug(f"Plot: {report['png']}")
 
     sse = loo['full_gain_percent']
     relativeRMSEGainValue = 1 - math.sqrt(1 - sse/100)

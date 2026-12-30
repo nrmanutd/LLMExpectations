@@ -33,13 +33,13 @@ def parse_percent(raw):
         raise ValueError(f"Non-finite percentage: {raw!r}")
     return value
 
-def model_name(year):
+def model_name(myear):
     cutoffs = {}
     for year in range(2013, 2025):
         month = 11 if year == 2015 else 12
         cutoffs[year] = date(year, month, calendar.monthrange(year, month)[1])
 
-    return f"PIT-4B-FT-{cutoffs[year]:%Y%m}"
+    return f"PIT-4B-FT-{cutoffs[myear]:%Y%m}"
 
 class PITSurveyer(LocalVintageSurveyer):
     def __init__(self, modelDir, logger, fixedYears: list[int], max_new_tokens=64, temperature=0.7, top_p=0.9,
@@ -110,6 +110,7 @@ class PITSurveyer(LocalVintageSurveyer):
         name = model_name(cutoff.year)
         folder = self.root / name
         ready = folder / "revision.txt"
+        self.logger.logDebug(f'Loading model {name} from folder {folder}...')
         if not ready.is_file():
             raise FileNotFoundError(f"Run download_pit.py --root \"{self.root}\" --year {cutoff.year}")
         if self.precision != "fp32_cpu" and not torch.cuda.is_available():

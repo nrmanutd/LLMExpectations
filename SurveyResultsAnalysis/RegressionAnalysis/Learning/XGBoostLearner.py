@@ -31,6 +31,20 @@ class XGBoostLearner(BaseLearner):
             random_state=42,
         )
 
+        #model = XGBRegressor(
+        #    n_estimators=100,
+        #    learning_rate=0.03,
+        #    max_depth=2,
+        #    min_child_weight=5,
+        #    subsample=1.0,
+        #    colsample_bytree=1.0,
+        #    reg_lambda=10.0,
+        #    reg_alpha=0.1,
+        ##    tree_method="hist",
+        #    n_jobs=1,
+        #    random_state=42,
+        #)
+
         # 3. Обучаем с early stopping на валидации
         model.fit(
             x_train, y_train,
