@@ -8,6 +8,7 @@ from Logging.SimpleLogger import SimpleLogger
 from SurveyLogic.PromptBuilders.PromptBuilderFactory import PromptBuilderFactory
 from SurveyResultsAnalysis.RegressionAnalysis.CPIBridgeRegressionService import CPIBridgeRegressionService
 from SurveyResultsAnalysis.RegressionAnalysis.CPIRegressionServices import CPIOrthogonalRegressionService
+from SurveyResultsAnalysis.RegressionAnalysis.ForecastRobustness import ForecastRobustness
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.StandardDatasetCreator import StandardDatasetCreator
 from SurveyResultsAnalysis.RegressionAnalysis.MultipleSurveyRegressionService import MultipleSurveyRegressionService
 from SurveyResultsAnalysis.RegressionAnalysis.RWXGBoostIERegressionService import RWXGBoostIERegressionService
@@ -15,11 +16,14 @@ from SurveyResultsAnalysis.RegressionAnalysis.RidgeEmbeddingRegressionService im
 from SurveyResultsAnalysis.RegressionAnalysis.SurveyRegressionService import SurveyRegressionService
 from SurveyResultsAnalysis.RegressionAnalysis.regressionHelpers import loadSurveyResults, getLearner, \
     transformInputSurveys
-from SurveyResultsAnalysis.RegressionAnalysis.statisticsHelpers import process_one_j
 from SurveyResultsAnalysis.completedSurveysBank import completedSurveys, readSurveysWithAheadPeriodQuestion, \
     readSurveysWithCBRNews, generateRandomEmbeddings, readSurveysWithCBRNewsConst
 from SurveyResultsAnalysis.helpers import load_from_official_statistics, saveMatricesToExcel, getFeaturesDescriptions, \
     copy_sheet_into_target
+
+from SurveyResultsAnalysis.RegressionAnalysis.statisticsHelpersLogged import (
+    process_one_j
+)
 
 rootFolder = Path('data/SurveyResults/')
 outputFolder = Path('ForecastingResults')
@@ -37,8 +41,8 @@ for llmModifier in llmModifiers:
             #modellingResults = completedSurveys
             #modellingResults = readSurveysWithAheadPeriodQuestion()
 
-            modellingResults, surveyType = readSurveysWithCBRNews(totalModifier)
-            #modellingResults, surveyType = generateRandomEmbeddings(100)
+            #modellingResults, surveyType = readSurveysWithCBRNews(totalModifier)
+            modellingResults, surveyType = generateRandomEmbeddings(200)
 
             logger.logDebug(f'Modifier = {modifier}, llmModifier = {llmModifier}, data type = {data_type}')
 
@@ -46,12 +50,20 @@ for llmModifier in llmModifiers:
             variables = ['IE']
             calculateJustLLm = False
             learnersNames = ['AR Elastic Net']
-            randomMode = 'iid'#iid|factor_ar_64|ar1_05|ar1
+            randomMode = 'factor_ar_64'#iid|factor_ar_64|ar1_05|ar1
             shuffleY = False
 
             shuffleHD = False
             embeddingsOnly = False
             baseMode = 'rw'
+
+            if len(variables) > 1 or len(learnersNames) > 1:
+                raise ValueError('Incorrect length for running ForecastRobustness')
+
+            run = ForecastRobustness.start_run(
+                outputFolder,
+                f"{variables[0]}_{learnersNames[0]}"
+            )
 
             averagingMode = False
             bucketSize = 3
@@ -198,10 +210,19 @@ for llmModifier in llmModifiers:
                                                     if var == 'CPI' and 1 in currentStepsAhead:
                                                         currentStepsAhead.remove(1)
 
-                                                    results = Parallel(n_jobs=1, backend="loky", verbose=10)(#n_jobs=-1
+                                                    results = Parallel(n_jobs=1, backend="loky", verbose=10)(
                                                         delayed(process_one_j)(
-                                                            j, survey, surveyRegressionService, targetModelVariables, baseModelVariables,
-                                                            isOOS, isExpandingOOS, cutoff_date, currentStepsAhead, calculateJustLLm, logger, modelKey
+                                                            j, survey, surveyRegressionService,
+                                                            targetModelVariables, baseModelVariables,
+                                                            isOOS, isExpandingOOS, cutoff_date,
+                                                            currentStepsAhead, calculateJustLLm, logger, modelKey,
+                                                            run=run,
+                                                            meta=dict(
+                                                                target=var,
+                                                                source=str(modelFolder),
+                                                                method=learnerName,
+                                                                features=forecasting_data,
+                                                            )
                                                         )
                                                         for j in range(len(currentStepsAhead))
                                                     )

@@ -10,6 +10,7 @@ from SurveyResultsAnalysis.RegressionAnalysis.Learning.ARLearner import ARLearne
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.ARRidgeLearner import ARRidgeLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.ARXLearner import ARXLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.ElasticNetLearner import ElasticNetLearner
+from SurveyResultsAnalysis.RegressionAnalysis.Learning.PCALearner import PCALearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.RWXGBoostLearner import RWXGBoostLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.RandomWalkLearner import RandomWalkLearner
 from SurveyResultsAnalysis.RegressionAnalysis.Learning.RidgeLearner import RidgeLearner
@@ -30,7 +31,7 @@ from SurveyResultsAnalysis.helpers import load_pdtable, aggregate_survey, \
     load_pdtable_only_12m_expectations_from_localLLM, load_pdtable_random_only_12m_expectations_from_localLLM
 
 
-def _load_one(rootFolder: Path, singleSurvey, cutoffDate: str, randomMode: str):
+def _load_one(rootFolder: Path, singleSurvey, cutoffDate: str, randomMode: str, idx: int):
     folder = singleSurvey[0]
     name = singleSurvey[1]
 
@@ -43,7 +44,15 @@ def _load_one(rootFolder: Path, singleSurvey, cutoffDate: str, randomMode: str):
     elif 'RandomGen' in name:
         match = re.search(r"RandomGen\s+(\d+)_", name)
         dim = int(match.group(1))
-        s = load_pdtable_random_only_12m_expectations_from_localLLM(f, cutoffDate, embedding_dim=dim, method=randomMode)
+        if 'RandomGen 4096' in name:
+            seed = 3*idx
+        elif 'RandomGen 1536' in name:
+            seed = 3*idx + 1
+        elif 'RandomGen 2048' in name:
+            seed = 3*idx + 2
+        else:
+            raise ValueError(f'Incorrect model name {name}')
+        s = load_pdtable_random_only_12m_expectations_from_localLLM(f, cutoffDate, embedding_dim=dim, method=randomMode, seed=seed)
     else:
         s = load_pdtable_only_12m_expectations_from_localLLM(f, cutoffDate)
 
@@ -67,8 +76,8 @@ def loadSurveyResults(rootFolder: Path, surveyResults, cutoffDate: str, randomMo
     n_jobs = -1 if max_workers is None else max_workers
 
     results = Parallel(n_jobs=n_jobs, backend="loky")(
-        delayed(_load_one)(rootFolder, singleSurvey, cutoffDate, randomMode)
-        for singleSurvey in surveyResults
+        delayed(_load_one)(rootFolder, singleSurvey, cutoffDate, randomMode, idx)
+        for idx, singleSurvey in enumerate(surveyResults)
     )
 
     models = {name: s for name, s in results}
@@ -174,6 +183,40 @@ def getLearner(isDelta: bool, isDummy: bool, featuresMatrix, learnerType: str, d
         baseLearner = ARElasticNetLearner(
             isDummy=isDummy,
             feature_names=baseModelVariables[0])
+
+    elif 'AR Elastic Net_PCA' in learnerType:
+        nComponents = int(learnerType.replace('AR Elastic Net_PCA(', '').replace(')', ''))
+
+        # Признаки после применения PCA
+        pcaVariables = [
+                           f'X_emb_{i}' for i in range(nComponents)
+                       ] + [
+                           x for x in targetModelVariables[0]
+                           if not x.startswith('X_emb_')
+                       ]
+
+        # Внутренний learner
+        learner = ARElasticNetLearner(
+            isDummy=isDummy,
+            feature_names=pcaVariables,
+            fraction=0.5,
+            l1_ratio=0.1,
+        )
+
+        # Оборачиваем в PCA
+        learner = PCALearner(
+            learner=learner,
+            feature_names=targetModelVariables[0],
+            n_components=nComponents,
+            standardize=False,
+        )
+
+        # Базовая модель — без изменений
+        baseLearner = ARElasticNetLearner(
+            isDummy=isDummy,
+            feature_names=baseModelVariables[0],
+        )
+
     elif learnerType == 'Ridge':
 
         learner = RidgeLearner(isDummy)

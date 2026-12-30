@@ -1,21 +1,31 @@
-"""Парное сравнение ежемесячных OOS-прогнозов на общий горизонт.
+"""Парное сравнение OOS. Запуск — это папка с одним UTF-8 файлом robustness.jsonl.
 
-r = ForecastRobustness(e_llm, e_base, horizon=nMonth)
-dm = r.diebold_mariano_test()                 # Bartlett, L=h-1, HLN, t(T-1)
-cw = r.clark_west_test()                      # Bartlett, L=h-1, N(0,1)
-dm_old = r.diebold_mariano_test(hac_lags=3, hln=False)
-Дополнительно после fit_oos обеих моделей, внутри process_one_j:
-report = r.save_time_report("ForecastingResults/chrono_cbr", service=surveyRegressionService,
-                            title="ИО · Chrono CBR", scale=100, unit="п.п.")
-# scale=100: ошибки в долях. Уже в п.п. → scale=1.
-# Для IE: horizon = curNMonth (1 = неделя, 13 = 12 месяцев + неделя).
-# service использует last_oos_audit: D → target_month. Без service/target_month
-# группировка идёт по датам индекса, без догадок о горизонте или дате вопроса.
-# Только экспорт использует matplotlib, openpyxl и Pillow. Старые методы не меняются.
-Оба ряда: actual - forecast, одна пара на волну, одинаковый факт.
-Один шаг — одна следующая волна OOS, а не календарный месяц.
-Для XGBoost p-values приближённые; CW — дополнительная диагностика.
+# buildRegressionSummary.py: один вызов ДО всех циклов и Parallel:
+run = ForecastRobustness.start_run(outputFolder, "IE_AR1_ElasticNet_f0.5_l1-0.1_CBR-Hard")
+# Вариант A: вместо импорта process_one_j из statisticsHelpers:
+# from SurveyResultsAnalysis.RegressionAnalysis.ForecastRobustness import (
+#     ForecastRobustness, process_one_j_logged as process_one_j)
+# В вызове delayed(process_one_j)(...) ПОСЛЕ logger через запятую добавьте:
+# run=run, model_key=modelKey, meta=dict(target=var, source=str(modelFolder),
+#     question=modellingResults[i][2] if len(modellingResults[i]) == 3 else "unspecified",
+#     filter_name=excludeDate[0], features=forecasting_data, method=learnerName),
+# Старые saveMatricesToExcel и copy_sheet_into_target можно отключить.
+#
+# Вариант B вместо A: вызов внутри своего process_one_j после расчёта прогнозов:
+fr = ForecastRobustness(ty-tr, by-br, horizon=curNMonth)
+r = fr.save_time_report(run, service=surveyRegressionService, title=modelKey,
+                        actual=ty, scale=100, unit="п.п.", meta={"target":"IE"})
+# Ошибки = факт минус прогноз; для долей scale=100, для п.п. scale=1.
+# nMonth=1 — 1 неделя, 13 — 12 месяцев + неделя (ИО).
+# Ошибки и LOO хранятся в порядке дат. DM/CW используют порядковые номера.
+# load_report_tables(record) восстанавливает таблицы, в т.ч. накопленные SSE.
 """
+from datetime import date, datetime
+from contextlib import contextmanager
+import json
+import os
+import re
+import time
 import warnings
 from pathlib import Path
 import numpy as np
@@ -650,74 +660,241 @@ class ForecastRobustness:
         txt(.26, "Низ: пунктир — выигрыш на всей выборке. Год исключается только из оценки, без переобучения.", 9, gray)
         return fig
 
+    @staticmethod
+    def start_run(output_dir, name):
+        """Один раз в главном процессе. Передайте возвращённый Path всем joblib worker."""
+        root = Path(output_dir).expanduser().resolve()
+        root.mkdir(parents=True, exist_ok=True)
+        label = _safe_label(name, 96)
+        prefix = datetime.now().strftime("%Y-%m-%d_%H-%M-%S") + "__" + label
+        for k in range(1, 10000):
+            path = root / (prefix if k == 1 else f"{prefix}__{k:02d}")
+            try:
+                path.mkdir()
+            except FileExistsError:
+                continue
+            (path / "robustness.jsonl").touch(exist_ok=False)
+            return path
+        raise FileExistsError("Слишком много запусков с одинаковой меткой.")
+
     def save_time_report(self, output_dir, *, target_month=None, service=None,
-                         scale=1.0, unit="", title=None):
-        """Сохраняет XLSX и PNG. Для каждого вызова создаёт отдельную подпапку.
-        Возвращает словарь с путями, сводкой и обеими таблицами в памяти.
-        Используйте отдельный output_dir или title для каждого эксперимента.
+                         scale=1.0, unit="", title=None, meta=None, actual=None,
+                         save_png=False, bootstrap=None, extra=None):
+        """Добавляет одну запись в общую папку. Переданный путь — уже папка запуска.
+        actual: необязательная Series в тех же единицах, что и входные ошибки.
+        bootstrap: словарь параметров block_bootstrap_gain или None (не запускать).
+        extra: дополнительные готовые статистики. Старый XLSX больше не создаётся.
         """
-        from tempfile import mkdtemp
-        from io import BytesIO
-        from openpyxl.drawing.image import Image
-        from openpyxl.styles import Font, PatternFill
-        from openpyxl.utils import get_column_letter
+        folder = Path(output_dir).expanduser().resolve()
         data = self.cumulative_loss_difference(target_month=target_month, service=service, scale=scale)
         years, summary = self._year_stats(data)
-        title = title or "Сравнение прогнозов"
-        summary.update(title=title, horizon=self.horizon, scale=scale, unit=unit)
-        fig = self._time_figure(data, years, summary, title, unit)
-        buffer = BytesIO()
-        fig.savefig(buffer, format="png", dpi=160)
-        fig.clear()
-        root = Path(output_dir)
-        root.mkdir(parents=True, exist_ok=True)
-        folder = Path(mkdtemp(prefix=f"h{self.horizon:02d}_", dir=root))
-        png, book = folder / "time.png", folder / "time.xlsx"
-        png.write_bytes(buffer.getvalue())
-        with pd.ExcelWriter(book, engine="openpyxl") as writer:
-            pd.DataFrame([summary]).T.rename_axis("metric").reset_index().rename(
-                columns={0:"value"}).to_excel(writer, sheet_name="Summary", index=False)
-            years.to_excel(writer, sheet_name="LOYO")
-            data.to_excel(writer, sheet_name="Errors", index=False)
-            for ws in writer.sheets.values():
-                ws.freeze_panes = "B2"
-                ws.sheet_view.showGridLines = False
-                if ws.title != "Summary":
-                    ws.auto_filter.ref = ws.dimensions
-                for j, col in enumerate(ws.columns, 1):
-                    header = col[0]
-                    header.fill = PatternFill("solid", fgColor="16354F")
-                    header.font = Font(color="FFFFFF", bold=True)
-                    ws.column_dimensions[get_column_letter(j)].width = min(
-                        65, max(16, len(str(header.value))+5, max(len(str(c.value)) for c in col)+2))
-                    for c in col[1:]:
-                        key = ws.cell(c.row, 1).value if ws.title=="Summary" else header.value
-                        if isinstance(c.value, float):
-                            c.number_format = "0.000000" if abs(c.value)>=0.0001 else "0.0000E+00"
-                            if str(key).endswith("_percent") or key=="impact_pp":
-                                c.number_format = '+0.00;-0.00;0.00'
-                            if key in ("rmse_gain_percent", "year_delta_sse", "cum_delta_sse") and c.value:
-                                c.fill = PatternFill("solid", fgColor="DCF2EB" if c.value>0 else "FBE4DF")
-            ws = writer.sheets["Summary"]
-            ws["D1"] = "Как читать таблицы"
-            ws["D1"].font = Font(bold=True, color="16354F")
-            ws.column_dimensions["D"].width = 105
-            for i, line in enumerate([
-                "LOYO: год убирается только из оценки. Уже построенные прогнозы не меняются.",
-                "excluded_year — исключённый год. n_excluded / n_kept — сколько прогнозов исключено / осталось.",
-                "rmse_base, rmse_llm и rmse_gain_percent считаются на остальных годах.",
-                "impact_pp = полный RMSE Gain минус RMSE Gain без года, в процентных пунктах.",
-                "year_only_gain_percent — RMSE Gain только в этом году; year_delta_sse — вклад года в общую сумму.",
-                "Errors: oos_label — исходная метка. month — месяц цели при calendar=target_month, иначе месяц индекса.",
-                "delta_sse = e_base² − e_llm². cum_delta_sse — накопленная сумма. Рост означает перевес LLM.",
-                "Суффикс _percent означает проценты, остальные gain и share_positive — доли.",
-                "Неполные годы включены. Пропуски не заполняются. Невычислимый выигрыш оставлен пустым.",
-                "worst_excluded_year — год, без которого RMSE Gain минимален.",
-            ], 2):
-                ws.cell(i, 4, line)
-            chart = writer.book.create_sheet("Chart")
-            chart.sheet_view.showGridLines = False
-            img = Image(buffer)
-            img.width, img.height = 1100, round(img.height * 1100/img.width)
-            chart.add_image(img, "B2")
-        return dict(summary=summary, yearly=years, cumulative=data, xlsx=book, png=png)
+        title = str(title or "Сравнение прогнозов")
+        summary.update(title=title, horizon=self.horizon, scale=scale, unit=unit,
+                       monthly_wins=int((data.delta_sse > 0).sum()),
+                       monthly_win_share=(data.delta_sse > 0).mean())
+        loo_rows, loo = self.leave_one_out_gain()
+        cols = {k: data[k].tolist() for k in ("oos_label", "month", "e_base", "e_llm")}
+        labels = self.errors.index.astype(str)
+        if not labels.is_unique:
+            raise ValueError("Неоднозначные метки OOS после перевода в строки.")
+        def align(values):
+            return pd.Series(np.asarray(values), index=labels).loc[cols["oos_label"]].tolist()
+        cols["loo_sse_gain"] = align(loo_rows.gain)
+        if actual is not None:
+            if (not isinstance(actual, pd.Series) or not actual.index.is_unique
+                    or not actual.index.sort_values().equals(self.errors.index.sort_values())):
+                raise ValueError("Факт и ошибки должны иметь одинаковые даты.")
+            vals = actual.reindex(self.errors.index).to_numpy(dtype=float) * scale
+            if not np.isfinite(vals).all():
+                raise ValueError("Пропуски в фактических значениях.")
+            cols["actual"] = align(vals)
+
+        record = dict(status="ok", title=title, horizon=self.horizon, meta=dict(meta or {}),
+                      summary=summary, dm=self.diebold_mariano_test(), cw=self.clark_west_test(),
+                      loo=loo, loyo=years.reset_index().to_dict("records"), errors=cols)
+        if extra is not None:
+            record["extra"] = extra
+        if bootstrap is not None:
+            record["bootstrap"] = dict(options=bootstrap, result=self.block_bootstrap_gain(**bootstrap)[1])
+        # Записываем статистику до рендеринга необязательного графика.
+        log, offset = _append(folder, record)
+        png = None
+        if save_png:
+            fig = self._time_figure(data, years, summary, title, unit)
+            png = folder / f"{_safe_label(title, 54)}__nMonth{self.horizon:02d}__{offset}.png"
+            try:
+                fig.savefig(png, dpi=160)
+            finally:
+                fig.clear()
+        return dict(summary=summary, yearly=years, cumulative=data, jsonl=log, png=png,
+                    dm=record["dm"], cw=record["cw"], loo=loo, xlsx=None)
+
+
+def _safe_label(name, length):
+    label = re.sub(r"[^\w.()+-]+", "_", str(name)).strip(" ._")[:length].rstrip(" ._")
+    if not label:
+        raise ValueError("Укажите название эксперимента, например IE_AR1_EN_CBR.")
+    return label
+
+
+def _clean(value):
+    if isinstance(value, dict):
+        return {str(k): _clean(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, np.ndarray)):
+        return [_clean(v) for v in value]
+    if isinstance(value, (np.datetime64, date, pd.Period, Path)):
+        return str(value)
+    if isinstance(value, np.generic):
+        value = value.item()
+    if value is pd.NA or value is pd.NaT or (isinstance(value, float) and not np.isfinite(value)):
+        return None
+    return value
+
+
+@contextmanager
+def _locked(f):
+    # Блокировка самого файла, не tmp-файла. Работает между процессами loky.
+    if os.name == "nt":
+        import msvcrt
+        deadline = time.monotonic() + 60
+        while True:
+            f.seek(0)
+            try:
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.03)
+        try:
+            yield
+        finally:
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+
+
+def _append(folder, record):
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "robustness.jsonl"
+    row = dict(schema="forecast.v1", run=folder.name,
+               timestamp=datetime.now().astimezone().isoformat(timespec="seconds"), **record)
+    line = (json.dumps(_clean(row), ensure_ascii=False, separators=(",", ":"),
+                       allow_nan=False) + "\n").encode("utf-8")
+    with path.open("a+b", buffering=0) as f, _locked(f):
+        offset = f.seek(0, os.SEEK_END)
+        if offset:
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":
+                raise IOError(f"Незаконченная запись в конце {path}. Проверьте файл.")
+        f.seek(0, os.SEEK_END)
+        try:
+            if f.write(line) != len(line):
+                raise IOError("Не удалось записать строку полностью.")
+            os.fsync(f.fileno())
+        except BaseException:
+            f.truncate(offset)
+            raise
+    return path, offset
+
+
+def read_run(path):
+    """Итератор по всем записям; порядок исполнения joblib не важен."""
+    p = Path(path)
+    with ((p / "robustness.jsonl") if p.is_dir() else p).open(encoding="utf-8") as f:
+        for line in f:
+            yield json.loads(line)
+
+
+def load_report_tables(record):
+    """Из одной записи: Summary, LOYO, Errors и, при наличии факта, прогнозы."""
+    if record["status"] != "ok":
+        raise ValueError(record.get("reason", record["status"]))
+    data = pd.DataFrame(record["errors"])
+    data["year"] = pd.PeriodIndex(data.month, freq="M").year
+    for key in ("base", "llm"):
+        e = data["e_" + key]
+        data["se_" + key] = e**2
+        data["cum_sse_" + key] = (e**2).cumsum()
+        if "actual" in data:
+            data["forecast_" + key] = data.actual - e
+    data["delta_sse"] = data.se_base - data.se_llm
+    data["cum_delta_sse"] = data.delta_sse.cumsum()
+    data.attrs["calendar"] = record["summary"]["calendar"]
+    return record["summary"], pd.DataFrame(record["loyo"]).set_index("excluded_year"), data
+
+def process_one_j_logged(j, survey, surveyRegressionService, targetModelVariables,
+                         baseModelVariables, isOOS, isExpandingOOS, cutoff_date,
+                         nStepsAhead, logger, *, run, model_key, meta=None,
+                         scale=100., unit="п.п.", save_png=False):
+    """Вместо process_one_j для expanding OOS. Сохраняет ключи старого результата."""
+    svc = surveyRegressionService
+    h = int(nStepsAhead[j])
+    title = f"{model_key} | nMonth={h}"
+    learner = getattr(svc, "learner", None)
+    creator = getattr(svc, "datasetCreator", None)
+    base_cols = list(baseModelVariables[0])
+    details = dict(target=getattr(creator, "targetVariable", None),
+                   model_key=str(model_key), learner=type(learner).__name__,
+                   base_learner=type(getattr(svc, "baseLearner", None)).__name__,
+                   base_columns=base_cols, cutoff=cutoff_date,
+                   n_embeddings=sum(c.startswith("X_emb_") for c in targetModelVariables[0]),
+                   is_delta=getattr(creator, "isDelta", None),
+                   shuffle_hd=getattr(creator, "shuffleHardData", None),
+                   params={k: getattr(learner, k) for k in ("fraction", "l1_ratio", "hd_fraction", "hd_l1_ratio", "max_iter", "tol")
+                           if hasattr(learner, k)})
+    details.update(meta or {})
+    def note(status, reason):
+        _append(run, dict(status=status, title=title, horizon=h, meta=details, reason=reason))
+
+    if logger is not None:
+        logger.logDebug(f"{title}: {run}")
+    try:
+        if not (isOOS and isExpandingOOS):
+            raise ValueError("process_one_j_logged предназначен для expanding OOS.")
+        if hasattr(svc, "fit_pair_oos"):
+            full, base = svc.fit_pair_oos(survey, targetModelVariables, baseModelVariables,
+                                          nMonth=h, cutoff_date=cutoff_date)
+            months = ForecastRobustness.target_months_from_audit(svc)
+        else:
+            full = svc.fitWithConfig(survey, targetModelVariables, True, True,
+                                     cutoff_date=cutoff_date, nMonth=h)
+            months = ForecastRobustness.target_months_from_audit(svc)
+            base = svc.fitBaseVariablesWithConfig(survey, baseModelVariables, True, True,
+                                                  cutoff_date=cutoff_date, nMonth=h)
+            if not months.equals(ForecastRobustness.target_months_from_audit(svc)):
+                raise ValueError("Разные целевые месяцы полной и базовой моделей.")
+        ty, tr, _, _ = full
+        by, br, _, _ = base
+        if not (ty.equals(by) and ty.index.equals(tr.index) and ty.index.equals(br.index)):
+            raise ValueError("Различаются факты или даты OOS.")
+        if len(ty) < 10:
+            note("skipped", f"Только {len(ty)} пар ошибок.")
+            return None
+        fr = ForecastRobustness(ty-tr, by-br, horizon=h)
+        audit = getattr(svc, "last_en_audit", None)
+        extra = None
+        if isinstance(audit, pd.DataFrame) and "D" in audit and pd.Index(audit.D).equals(ty.index):
+            extra = {"elastic_net": audit.to_dict("list")}
+        result = fr.save_time_report(run, title=title, target_month=months, actual=ty,
+                                     scale=scale, unit=unit, meta=details, save_png=save_png,
+                                     extra=extra)
+        loo = result["loo"]
+        gain = loo["full_gain"]
+        return dict(relativeRMSEGain=result["summary"]["full_rmse_gain"],
+                    llmRMSE=np.sqrt(np.mean((ty-tr)**2)),
+                    minloo=loo["loo_min"], loom=loo["loo_median"],
+                    shareOfLLMBetter=loo["share_positive"],
+                    shareOfBestPoint=(gain-loo["loo_min"])/gain if gain != 0 else np.nan,
+                    pValueCWTest=result["cw"]["p_value_one_sided"],
+                    pValueDBTest=result["dm"]["p_value_one_sided"], adjRSquared=None)
+    except Exception as exc:
+        note("error", f"{type(exc).__name__}: {exc}")
+        raise
